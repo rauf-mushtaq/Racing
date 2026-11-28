@@ -124,6 +124,7 @@ export function initMenus(C) {
     { key: 'rt2', label: 'Ray tracing (reflections, bounced light)', opts: [['auto', 'Auto'], ['full', 'Full'], ['refl', 'Reflections'], ['off', 'Off']], reload: true },
     { key: 'fps', label: 'FPS counter', opts: [[true, 'On'], [false, 'Off']] },
     { key: 'units', label: 'Speed', opts: [['kmh', 'km/h'], ['mph', 'mph']] },
+    { key: 'handling', label: 'Driving', opts: [['arcade', 'Easy (arcade)'], ['sim', 'Realistic']] },
     { key: 'auto', label: 'Gearbox', opts: [[true, 'Automatic'], [false, 'Manual']] },
     { key: 'abs', label: 'ABS', opts: [[true, 'On'], [false, 'Off']] },
     { key: 'tcs', label: 'Traction control', opts: [[true, 'On'], [false, 'Off']] },

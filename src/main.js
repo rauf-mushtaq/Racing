@@ -488,7 +488,7 @@ function applyWeather() {
   audio.rain(on ? 0.05 : 0);
 }
 function applyAids() {
-  car.abs = settings.abs; car.tcs = settings.tcs; car.esp = settings.esp; car.auto = game.chaseOn ? true : settings.auto; car.steerAssist = settings.steerAssist;
+  car.abs = settings.abs; car.tcs = settings.tcs; car.esp = settings.esp; car.auto = game.chaseOn ? true : settings.auto; car.steerAssist = settings.steerAssist; car.arcade = driver.easy = settings.handling !== 'sim';
 }
 
 // ---------------------------------------------------------------------------

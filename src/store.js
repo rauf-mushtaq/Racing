@@ -10,6 +10,7 @@ const defaults = {
   rt2: 'auto',          // ray tracing: 'auto' (off on an iPad or iPhone, where it showed coloured speckle) | 'full' | 'refl' (reflections only) | 'off'
   units: 'kmh',
   abs: true, tcs: true, esp: true,
+  handling: 'arcade',   // 'arcade': easy, forgiving handling (grippy, turns where you point it, quick to stop) | 'sim': the full tyre model as it is
   auto: true,           // automatic gearbox
   steerAssist: true,
   sens: 1,

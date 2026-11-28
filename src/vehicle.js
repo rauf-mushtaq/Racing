@@ -44,6 +44,7 @@ export class Vehicle {
     this.Fstatic = [0, 1, 2, 3].map(i => spec.mass * G * (i < 2 ? b : a) / this.L / 2);
     this.cStatic = this.Fstatic.map((F, i) => F / spec.spring[i]);
     this.abs = true; this.tcs = true; this.esp = true; this.auto = true; this.steerAssist = true;
+    this.arcade = false;                // easy handling (see the end of step): main.js sets it from the Driving setting
     this.reset(0, 0, 0);
   }
   // Become a different car (the escape mode's grand tourer): recompute everything that follows from the spec.
@@ -111,11 +112,11 @@ export class Vehicle {
     // Steering lock shrinks with speed, as in a real car (at 100 km/h a few degrees of road-wheel angle is all the
     // tyres can use); a real steering wheel gets nearly its full range, keyboard, touch and pad get the speed-sensitive one.
     const wheelDev = inp.device === 'wheel';
-    const lock = wheelDev ? s.steerMax / (1 + spd / 160) : s.steerMax / (1 + (spd / 19) * (spd / 19));
+    const arc = this.arcade && !wheelDev, lock = wheelDev ? s.steerMax / (1 + spd / 160) : s.steerMax / (1 + (spd / (arc ? 27 : 19)) * (spd / (arc ? 27 : 19)));          // (easy: more lock left at speed)
     let target = inp.steer * lock * (inp.analog ? inp.sens : 1);
     if (this.steerAssist && !wheelDev && spd > 6 && vx > 0) target += clamp(beta * 0.75, -0.3, 0.3) * (Math.abs(inp.steer) < 0.05 ? 1 : 0.45);   // catches a slide
     target = clamp(target, -s.steerMax, s.steerMax);
-    const rate = wheelDev ? 14 : 9;
+    const rate = wheelDev ? 14 : arc ? 13 : 9;
     this.steer += clamp(target - this.steer, -rate * dt, rate * dt);
     const d = this.steer, td = Math.tan(d);
 
@@ -198,7 +199,7 @@ export class Vehicle {
       const [lz, lx] = s.wheelPos[i], wi = W[i], front = i < 2;
       const N = F[i];
       wi.N = N;
-      const mu = s.mu * wi.surfMu;
+      const mu = s.mu * wi.surfMu * (arc ? 1.3 : 1);                                              // (easy: grippier tyres)
       // Ackermann: the inside front wheel turns more.
       const di = front ? Math.atan(L * td / (L - lx * td)) : 0;
       const cd = Math.cos(di), sd = Math.sin(di);
@@ -208,7 +209,7 @@ export class Vehicle {
       const ap = s.aPeak[front ? 0 : 1], C = s.C[front ? 0 : 1];
       const alpha = Math.atan2(vlat, den);
       // Brakes (and ABS), handbrake on the rears.
-      let Tb = brk * s.brakeT[i];
+      let Tb = brk * s.brakeT[i] * (arc ? 1.35 : 1);
       if (inp.handbrake && !front) Tb += s.handT;
       if (this.abs && !(inp.handbrake && !front) && spd > 2 && Tb > 0) {
         const k0 = (wi.w * R - vl) / den;
@@ -286,6 +287,15 @@ export class Vehicle {
     vx += (ax + w * vy) * dt;
     vy += (ay - w * vx) * dt;
     w += Tq / this.I * dt;
+    // Easy handling (the Driving setting): the car goes where the front wheels point. Its turn is pulled towards the one the steering asks for (no more than
+    // about one and a half g of cornering), sideways sliding dies away quickly, and the nose does not swing round on you. The handbrake still lets the
+    // back step out, for a slide round a corner.
+    if (arc && spd > 2 && vx > 0 && !this.airborne) {
+      const latMax = s.mu * G * 1.45, wKin = clamp(vx * td / L, -latMax / Math.max(vx, 1), latMax / Math.max(vx, 1));
+      const hb = inp.handbrake ? 0.25 : 1;
+      w += (wKin - w) * (1 - Math.exp(-dt * 7 * hb));
+      vy *= Math.exp(-dt * (inp.handbrake ? 0.8 : 5.5));
+    }
     // At walking pace blend into a simple rolling model so the car doesn't jitter.
     const kb = clamp((spd - 1.2) / 3.5, 0, 1);
     w = w * kb + (vx * td / L) * (1 - kb);
