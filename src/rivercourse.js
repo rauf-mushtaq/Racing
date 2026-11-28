@@ -147,7 +147,10 @@ export function deckY(b, u) {
   return b.H * Math.pow(Math.sin(Math.PI * t), 0.9);
 }
 // The bridge whose deck is under a point (axis-aligned rectangles), or null.
+// (the new city's bridges are on its own roads: roadnet.js answers for them through this hook, newcity.js sets it)
+export const BRIDGE_HOOK = { fn: null };
 export function bridgeAt(x, z) {
+  if (BRIDGE_HOOK.fn) return BRIDGE_HOOK.fn(x, z);
   for (const b of BRIDGES) {
     const u = b.axis === 'z' ? z : x, v = (b.axis === 'z' ? x : z) - b.c;
     if (u >= b.u0 && u <= b.u1 && v >= -b.W && v <= b.W) return b;
@@ -160,6 +163,7 @@ const _s = { y: 0, grass: false, water: false };
 export function waterSurface(x, z) {
   if (!inRiverBox(x, z)) return null;
   const b = bridgeAt(x, z);
+  if (b && b.net) { _s.y = b.y; _s.water = false; return _s; }
   if (b) {
     const u = b.axis === 'z' ? z : x, v = Math.abs((b.axis === 'z' ? x : z) - b.c);
     _s.y = deckY(b, u) + (v > b.hw + 0.4 ? 0.15 : 0); _s.water = false; return _s;

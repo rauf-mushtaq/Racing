@@ -1,5 +1,6 @@
 // The heads-up display: the round rev counter and speedometer (gear in the
 // middle, driver aids, nitro gauge), the minimap, and race information.
+import { NET, EDGES as NET_EDGES } from './roadnet.js';
 import { $, clamp, fmtTime, hash3 } from './util.js';
 import { N, SP, hw, isBlvd, EDGE, LIMIT, blockRect, isPark } from './city.js';
 import { RIVER, LAKES, lakeOutline, bankPoint, inRiverBox } from './rivercourse.js';
@@ -117,8 +118,13 @@ export class HUD {
     // (heading-up: forward is up the screen)
     c.lineCap = 'butt';
     if (inRiverBox(car.x, car.z, 400)) { c.fillStyle = 'rgba(70,150,205,0.9)'; c.fill(waterPath(), 'nonzero'); }
-    c.lineJoin = 'round'; for (const A of AVENUES) { c.strokeStyle = 'rgba(220,220,235,0.45)'; c.lineWidth = A.hw * 2; c.beginPath(); let pen = false; for (let i = 0; i < A.n; i += 2) { if (Math.abs(A.x[i] - car.x) > 340 || Math.abs(A.z[i] - car.z) > 340) { pen = false; continue; } if (pen) c.lineTo(A.x[i], A.z[i]); else { c.moveTo(A.x[i], A.z[i]); pen = true; } } c.stroke(); }
-    for (let k = -N; k <= N; k++) {
+    c.lineJoin = 'round'; if (!NET.on) for (const A of AVENUES) { c.strokeStyle = 'rgba(220,220,235,0.45)'; c.lineWidth = A.hw * 2; c.beginPath(); let pen = false; for (let i = 0; i < A.n; i += 2) { if (Math.abs(A.x[i] - car.x) > 340 || Math.abs(A.z[i] - car.z) > 340) { pen = false; continue; } if (pen) c.lineTo(A.x[i], A.z[i]); else { c.moveTo(A.x[i], A.z[i]); pen = true; } } c.stroke(); }
+    if (NET.on) for (const e of NET_EDGES) {                                       // (the new city's streets: roadnet.js)
+      if (e.bb === undefined) { let x0 = 1e9, x1 = -1e9, z0 = 1e9, z1 = -1e9; for (let i = 0; i < e.n; i++) { x0 = Math.min(x0, e.x[i]); x1 = Math.max(x1, e.x[i]); z0 = Math.min(z0, e.z[i]); z1 = Math.max(z1, e.z[i]); } e.bb = [x0, x1, z0, z1]; }
+      if (e.bb[1] < car.x - 340 || e.bb[0] > car.x + 340 || e.bb[3] < car.z - 340 || e.bb[2] > car.z + 340) continue;
+      c.strokeStyle = e.hw > 8 ? 'rgba(220,220,235,0.6)' : 'rgba(200,200,215,0.36)'; c.lineWidth = e.hw * 2; c.beginPath(); for (let i = 0; i < e.n; i++) i ? c.lineTo(e.x[i], e.z[i]) : c.moveTo(e.x[i], e.z[i]); c.stroke();
+    }
+    if (!NET.on) for (let k = -N; k <= N; k++) {
       c.strokeStyle = isBlvd(k) ? 'rgba(220,220,235,0.55)' : 'rgba(200,200,215,0.32)';
       c.lineWidth = hw(k) * 2;
       c.beginPath(); c.moveTo(k * SP, -EDGE); c.lineTo(k * SP, EDGE); c.stroke();

@@ -2,6 +2,7 @@
 // CITY and WORLD jump between the two, ME comes back to where you are, and the places list jumps to any named place. Tap anywhere to pick a spot: a card shows
 // what is there and how far, with SET WAYPOINT and TELEPORT HERE (not during a race or a police chase; it asks twice, so a stray tap cannot throw you across
 // the world). Everything but the land is drawn live from the same numbers the game uses (the roads, the blocks, the river), so it is sharp at any zoom.
+import { NET, EDGES as NET_EDGES } from './roadnet.js';
 import { VENUES } from './venues.js';
 import { $, clamp, hash3 } from './util.js';
 import { N, SP, hw, isBlvd, EDGE, blockRect, isPark } from './city.js';
@@ -136,6 +137,7 @@ export class BigMap {
   drawCity(c, s, b) {
     if (b.x1 < -EDGE - 20 || b.x0 > EDGE + 20 || b.z1 < -EDGE - 20 || b.z0 > EDGE + 20) return;
     c.fillStyle = COL.city; c.fillRect(-EDGE - 14, -EDGE - 14, 2 * EDGE + 28, 2 * EDGE + 28);
+    if (NET.on) { c.fillStyle = '#d9d6c4'; c.fillRect(-EDGE, -EDGE, 2 * EDGE, 2 * EDGE); c.fillStyle = COL.water; c.fill(waterPath(), 'nonzero'); c.strokeStyle = COL.waterEdge; c.lineWidth = Math.max(1.5, 1.2 * this.u / s); c.stroke(waterPath()); return; }          // (the new city: its land, and its roads drawn by drawRoads)
     const fine = s / this.u > 0.13, i0 = clamp(Math.floor(b.x0 / SP) - 1, -N, N - 1), i1 = clamp(Math.floor(b.x1 / SP) + 1, -N, N - 1), j0 = clamp(Math.floor(b.z0 / SP) - 1, -N, N - 1), j1 = clamp(Math.floor(b.z1 / SP) + 1, -N, N - 1);
     const zone = (i, j) => { const d = Math.max(Math.abs(i + 0.5), Math.abs(j + 0.5)) * SP; return d < 520 ? ['#98a0b0', '#aab2c2', '#8790a1'] : d < 1000 ? ['#b9aa97', '#c8baa7', '#a99a88'] : d < 1500 ? ['#c9bca6', '#d6c9b3', '#baa98f'] : ['#d6ccb7', '#cbd2b0', '#e0d4bd']; };
     for (let i = i0; i <= i1; i++) for (let j = j0; j <= j1; j++) {
@@ -166,7 +168,12 @@ export class BigMap {
     c.lineJoin = 'round'; c.lineCap = 'butt'; const px = v => v * this.u / s;                             // (screen pixels as world metres)
     const line = (pts, n) => { c.beginPath(); for (let i = 0; i < n; i++) i ? c.lineTo(pts.x[i], pts.z[i]) : c.moveTo(pts.x[i], pts.z[i]); c.stroke(); };
     const inCity = !(b.x1 < -EDGE || b.x0 > EDGE || b.z1 < -EDGE || b.z0 > EDGE);
-    if (inCity) {
+    if (inCity && NET.on) for (const pass of [0, 1]) for (const e of NET_EDGES) {          // (the new city's streets: roadnet.js)
+      if (e.bb === undefined) { let x0 = 1e9, x1 = -1e9, z0 = 1e9, z1 = -1e9; for (let i = 0; i < e.n; i++) { x0 = Math.min(x0, e.x[i]); x1 = Math.max(x1, e.x[i]); z0 = Math.min(z0, e.z[i]); z1 = Math.max(z1, e.z[i]); } e.bb = [x0, x1, z0, z1]; }
+      if (e.bb[1] < b.x0 || e.bb[0] > b.x1 || e.bb[3] < b.z0 || e.bb[2] > b.z1) continue;
+      const big = e.hw > 8, wd = Math.max(e.hw * 2, px(big ? 3 : e.cls === 'lane' ? 1.4 : 1.9)); c.strokeStyle = pass ? (big ? '#ffffff' : COL.lane) : COL.roadCase; c.lineWidth = pass ? wd : wd + px(1.6); line(e, e.n);
+    }
+    if (inCity && !NET.on) {
       for (const pass of [0, 1]) {
         for (let k = -N; k <= N; k++) {
           const wd = Math.max(hw(k) * 2, px(isBlvd(k) ? 3 : 1.8)); c.strokeStyle = pass ? (isBlvd(k) ? '#ffffff' : COL.lane) : COL.roadCase; c.lineWidth = pass ? wd : wd + px(1.6);

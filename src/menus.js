@@ -119,6 +119,7 @@ export function initMenus(C) {
 
   const SETTINGS = [
     { key: 'tod', label: 'Time of day', opts: [['golden', 'Golden hour'], ['day', 'Midday'], ['sunset', 'Sunset'], ['night', 'Night']], reload: true },
+    { key: 'city', label: 'City', opts: [['classic', 'Classic grid'], ['new', 'New streets (being built)']], reload: true },
     { key: 'quality', label: 'Graphics', opts: [['ultra', 'Ultra'], ['high', 'High'], ['medium', 'Medium'], ['low', 'Low']], reload: true },
     { key: 'renderScale', label: 'Render scale', opts: [[0.75, '75%'], [1, '100%'], [1.25, '125%'], [1.5, '150%']], reload: true },
     { key: 'rt2', label: 'Ray tracing (reflections, bounced light)', opts: [['auto', 'Auto'], ['full', 'Full'], ['refl', 'Reflections'], ['off', 'Off']], reload: true },

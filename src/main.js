@@ -85,6 +85,8 @@ import { Heli } from './heli.js';
 import { Bench } from './bench.js';
 import { SPOTS } from './buskers.js';
 import { Story, GANGS } from './story.js';
+import { NET, laneSpot, EDGES as NET_EDGES } from './roadnet.js';
+import { hookBridges } from './newcity.js';
 
 // Test and debugging hooks (window.__game, __cam, __freeze, __noRender, __fixedRes) exist only when the page is opened with ?debug
 const DEBUG = new URLSearchParams(location.search).has('debug');
@@ -231,8 +233,8 @@ const CPU_LADDER = [
 ];
 let guardCrowd = 1, guardTraffic = true;
 const guard = new PerfGuard(GPU_LADDER.length, CPU_LADDER.length);
-const crowdCount = () => Math.round(Q.peds * (settings.crowd ?? 1) * guardCrowd);
-const trafficLevel = (l = settings.traffic) => (!guardTraffic && l !== 'off' ? 'light' : l);
+const crowdCount = () => (NET.on ? 0 : Math.round(Q.peds * (settings.crowd ?? 1) * guardCrowd));
+const trafficLevel = (l = settings.traffic) => (NET.on ? 'off' : !guardTraffic && l !== 'off' ? 'light' : l);
 // Every step is down and the device is still too slow: if the quality was left on Auto, the next start is one tier lighter.
 function saveLighterTier() {
   const order = ['ultra', 'high', 'medium', 'low'], i = order.indexOf(Q.name);
@@ -276,6 +278,12 @@ const audio = new AudioEngine();
 const chaseMusic = new ChaseMusic(audio); chaseMusic.load();   // the player's own song for the chase, if they have chosen one (see chasemusic.js)
 function applyVolume() { audio.setVolume(settings.volume, settings.sound); chaseMusic.setVolume(settings.volume, settings.sound && settings.music); }
 const START = { x: laneOffset(0, 1), z: 3 * SP - 60, h: Math.PI };
+// The new city (Settings → City → New, or ?newcity in the address): the streets of roadnet.js instead of the grid. While it is being built it has its
+// roads and land only, so there is no traffic or crowd in it yet, and the story waits for the classic city.
+NET.on = settings.city === 'new' || /[?&]newcity\b/.test(location.search);
+if (NET.on) { hookBridges(); const s = laneSpot(START.x, START.z, START.h); START.x = s.x; START.z = s.z; START.h = s.h; }
+// (the side of the road the pavement is on, from the start: on the right of the way the car faces)
+const startSide = (d, back = 0) => ({ x: START.x - Math.cos(START.h) * d - Math.sin(START.h) * back, z: START.z + Math.sin(START.h) * d - Math.cos(START.h) * back });
 
 async function build() {
   const scans = preloadScans();                        // (the dealership's real car models load while the city is built: scancars.js)
@@ -325,7 +333,7 @@ async function build() {
   worldFx = new Particles(scene); debris = new Debris(scene, city.props, worldFx); debris.onClang = (k, v) => audio.clang(v);
   gates = new Gates(scene);
   peds = new Peds(scene, Q.peds, Q.shadows); peds.setCount(crowdCount()); peds.onHit = (p, sp) => { audio.thump(0.35); crime(0.6, 'ped'); };
-  buskers = new Buskers(scene, peds, audio, Q.shadows);
+  buskers = NET.on ? null : new Buskers(scene, peds, audio, Q.shadows);
   seated = new SeatedDriver(scene, Q.shadows); seated.setOutfit(settings.outfit); seated.mount(carMesh);
   walker = new Walker(scene, settings.outfit); walker.onStep = (v, kind) => audio.step(v, kind); footCam = new FootCamera();
   melee = new Melee({
@@ -349,7 +357,7 @@ async function build() {
   dealer = new Dealer({ scene, interior, walker, audio, toast: (t, s) => hud.toast(t, s), settings, save, drive: (id, paint, v) => driveOut(id, paint, v) });     // (the car dealership: buy a car)
   // Rides that are not cars (rides.js): your motorbike beside your car at the start, a speedboat and a water scooter at the Port Meridian quay, a helicopter on
   // the helipad in the park south of the start.
-  rides = new Rides(scene); { const hp = helipadSpot(); rides.init([{ kind: 'bike', x: laneOffset(0, 2) + 2.5, z: START.z - 3, h: START.h }, { kind: 'speedboat', x: -3332, z: 690, h: -Math.PI / 2 + 0.3 }, { kind: 'jetski', x: -3331, z: 722, h: -Math.PI / 2 + 0.3 }, { kind: 'heli', x: hp.x, z: hp.z, h: Math.PI / 2 }, { kind: 'jet', x: AIRFIELD.x + 74, z: 3262, h: -Math.PI / 2 }, { kind: 'prop', x: AIRFIELD.x + 64, z: 3338, h: -Math.PI / 2 }]); rides.owned = new Set(settings.helis || []); }
+  rides = new Rides(scene); { const hp = helipadSpot(); rides.init([{ kind: 'bike', ...(NET.on ? startSide(2.6, 6) : { x: laneOffset(0, 2) + 2.5, z: START.z - 3 }), h: START.h }, { kind: 'speedboat', x: -3332, z: 690, h: -Math.PI / 2 + 0.3 }, { kind: 'jetski', x: -3331, z: 722, h: -Math.PI / 2 + 0.3 }, { kind: 'heli', x: hp.x, z: hp.z, h: Math.PI / 2 }, { kind: 'jet', x: AIRFIELD.x + 74, z: 3262, h: -Math.PI / 2 }, { kind: 'prop', x: AIRFIELD.x + 64, z: 3338, h: -Math.PI / 2 }]); rides.owned = new Set(settings.helis || []); }
   // Small crimes: one patrol car pulls you over (stop.js); a ticket, or arrest and the cells of a police station (jail.js).
   jail = new Jail({ scene, interior, walker, audio, toast: (t, s) => hud.toast(t, s), settings, save, fade: fn => fadeTo(fn), release: () => released() });
   // What is seen inside a building as well as in the street: the gun in hand, the grenades, the bullet holes, the sparks and tracers of a shot.
@@ -938,7 +946,8 @@ function endChase() {
 function placeOnFoot() {
   if (brawl) { brawl.clear(); game.hp = 100; }
   if (arsenal) { arsenal.clear(); arsenal.holster(); arsenal.restock(true); }
-  swapCar('hero'); resetCar(laneOffset(0, 2), START.z, START.h);
+  swapCar('hero'); if (NET.on) { const c = startSide(0); resetCar(c.x, c.z, START.h); const w = startSide(5.4, -1.5), h = START.h + Math.PI / 2 + 0.5; game.onFoot = true; walker.place(w.x, w.z, h); footCam.reset(h - 0.2); beginBlend(1.0); return; }
+  resetCar(laneOffset(0, 2), START.z, START.h);
   game.onFoot = true; walker.place(laneOffset(0, 2) + 5.6, START.z + 1.5, -Math.PI / 2 - 0.5); footCam.reset(-Math.PI / 2 - 0.3); beginBlend(1.0);
 }
 function resumeFreeRoam() {
@@ -1099,6 +1108,7 @@ function avenueSpot(A, s, sgn) {                                       // the la
 }
 // Candidates, nearest first, then the first with room for a car; null if the tap is on water or nothing near has room.
 function snapToRoad(x, z) {
+  if (NET.on && Math.abs(x) < EDGE && Math.abs(z) < EDGE) { const s = laneSpot(x, z, car.h); if (s && Math.hypot(s.x - x, s.z - z) < 260) { city.loadNow(s.x, s.z, 0); return { x: s.x, z: s.z, h: s.h }; } }      // (the new city: the nearest road's lane)
   const hint = car.h, fx = Math.sin(hint), fz = Math.cos(hint), out = [];
   if (isWater(x, z) || inWater(x, z, 0)) return null;                      // (the tap itself, before it is pulled inside the world's edge)
   const lim = WORLD_LIM; x = clamp(x, lim.x0, lim.x1); z = clamp(z, lim.z0, lim.z1);
@@ -1132,6 +1142,7 @@ function snapToRoad(x, z) {
 }
 // A spot on the pavement near (x, z), facing the road (the story's markers, and where its people stand); or, not on foot, a spot in a lane.
 function sidewalkSpot(x, z, foot = true) {
+  if (NET.on && Math.abs(x) < EDGE && Math.abs(z) < EDGE) { const s = laneSpot(x, z); if (s) { if (!foot) return s; const d = s.e.hw - (s.e.median + (s.e.hw - s.e.median) * (s.e.lanes > 1 ? 0.62 : 0.5)) + 2.6; return { x: s.x - Math.cos(s.h) * d, z: s.z + Math.sin(s.h) * d, h: s.h + Math.PI / 2 }; } }
   const ok = (px, pz) => { if (Math.abs(px) < EDGE + 40 && Math.abs(pz) < EDGE + 40) city.loadNow(px, pz, 0); return spotClear(px, pz) && !solidAt(px, pz); };
   if (foot && Math.abs(x) < EDGE - 10 && Math.abs(z) < EDGE - 10) {
     const av = nearestAvenue(x, z), kx = Math.round(x / SP), kz = Math.round(z / SP), alongZ = Math.abs(x - kx * SP) <= Math.abs(z - kz * SP);
@@ -1806,7 +1817,7 @@ function tickBody(dt) {
     prof.mark('traffic');
     peds.update(dt, F, camera, sig);
     if (brawl) { brawl.update(dt); brawlHud(dt); }
-    if (story && st === 'free') story.update(dt);
+    if (story && st === 'free' && !NET.on) story.update(dt);
     if (buskers) buskers.update(dt, F, camera);
     prof.mark('peds');
     if (!foot && car.speed > 13 && (game.scareT = (game.scareT || 0) - dt) <= 0) { game.scareT = 0.35; peds.scare(car.x + Math.sin(car.h) * 9, car.z + Math.cos(car.h) * 9, 9, 3); }

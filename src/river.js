@@ -9,6 +9,8 @@ import { attachSSR } from './ssr.js';
 import * as T from './textures.js';
 import { TOD } from './tod.js';
 import { buildBridges } from './bridges.js';
+import { NET, onBridge as netBridge } from './roadnet.js';
+const bridgeNear = (x, z, m) => netBridge(x, z, m + 2);
 import { EDGE } from './grid.js';
 
 const RANGE = 40;                                   // metres the distance texture can say either side of the edge
@@ -91,7 +93,7 @@ export function initRiver(scene, city) {
     const len = Math.hypot(q[0] - p[0], q[1] - p[1]), u0 = (p[0] + p[1]) / 3, u1 = u0 + len / 3;
     quadToward(quay, [p[0], QUAY_Y, p[1]], [q[0], QUAY_Y, q[1]], [q[0], wallBottom, q[1]], [p[0], wallBottom, p[1]], [[u0, 0], [u1, 0], [u1, (QUAY_Y - wallBottom) / 2.4], [u0, (QUAY_Y - wallBottom) / 2.4]], STONE, [toward[0], 0, toward[1]]);
   };
-  const onBridge = (x, z, m) => BRIDGES.some(b => { const u = b.axis === 'z' ? z : x, v = (b.axis === 'z' ? x : z) - b.c; return u > b.u0 - m && u < b.u1 + m && Math.abs(v) < b.W + m; });
+  const onBridge = (x, z, m) => NET.on ? !!(bridgeNear(x, z, m)) : BRIDGES.some(b => { const u = b.axis === 'z' ? z : x, v = (b.axis === 'z' ? x : z) - b.c; return u > b.u0 - m && u < b.u1 + m && Math.abs(v) < b.W + m; });
   let lampAt = 0;
   // A stretch of bank from p to q (water on the side `inward` points to): the wall, its coping, a railing, sometimes a lamp.
   const bank = (p, q, inward, walls = true, gapEvery = 0) => {
@@ -131,7 +133,7 @@ export function initRiver(scene, city) {
   const add = (gb, mat, cast, recv = true) => { if (!gb.count) return null; const m = new THREE.Mesh(gb.geometry(), mat); m.castShadow = cast; m.receiveShadow = recv; m.frustumCulled = false; root.add(m); return m; };
   add(water, M.water, false); add(quay, M.quay, false); add(props, city.mat.props, true); add(glow, M.glow, false, false); add(rail, city.mat.rail, false, false);
 
-  const bridges = buildBridges(city, root);
+  const bridges = NET.on ? [] : buildBridges(city, root);                // (the new city builds bridges on its own roads: newcity.js)
   return {
     group: root, lamps, bridges,
     update(dt, x, z) {
