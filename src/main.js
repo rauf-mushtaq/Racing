@@ -1004,6 +1004,7 @@ function resetCar(x, z, h) {
 }
 
 function startFree() {
+  if (NET.on) setTimeout(() => hud.toast('THE NEW CITY (PREVIEW): STREETS ONLY SO FAR. BUILDINGS, TRAFFIC AND SHOPS ARE COMING', 5), 1500);
   endChase(); game.route = null; gates.clear();
   if (game.state === 'menu') {
     // Free roam starts on foot: the car is parked at the kerb and you are on the pavement beside it.
@@ -1013,6 +1014,7 @@ function startFree() {
 }
 
 function startEvent(ev) {
+  if (NET.on) { hud.toast('THE RACES ARE IN THE CLASSIC CITY UNTIL THE NEW ONE IS FINISHED (MAIN MENU: CLASSIC CITY)', 4); return; }
   if (story) story.abandon();
   if (game.craft) leaveCraft(true);
   endChase(); swapCar('hero'); game.onFoot = false; walker.show(false);
@@ -1186,6 +1188,11 @@ function pauseStory() {
   el.innerHTML = 'STORY ' + S.done + ' / ' + S.total + (g ? '<br>' + g.name + ': ' + g.perkText : '') + (S.current ? '<br>MISSION: ' + story.find(S.current).title : '');
   el.classList.toggle('hidden', game.prev !== 'free'); ab.classList.toggle('hidden', !S.current);
 }
+// The button on the main menu that switches between the classic city and the new one (it is a setting too: Settings → City). The page loads again in the other.
+{ const b = $('city-btn'); if (b) {
+  b.innerHTML = NET.on ? 'CLASSIC CITY<small>Back to the grid: buildings, traffic, shops and the story</small>' : 'NEW CITY<small>Preview: curving streets, roundabouts, bridges (no buildings or traffic yet)</small>';
+  b.addEventListener('click', () => { settings.city = NET.on ? 'classic' : 'new'; save(); const u = new URL(location.href); u.searchParams.delete('newcity'); location.replace(u.toString()); });
+} }
 $('p-abandon') && $('p-abandon').addEventListener('click', () => { if (story) story.abandon(); togglePause(); });
 input.on('pause', togglePause);
 input.on('back', () => { if (game.state === 'paused' || game.state === 'map') togglePause(); else if (armedNow()) melee.kick(); });

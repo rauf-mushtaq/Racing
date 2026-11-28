@@ -6,7 +6,8 @@
 import * as THREE from 'three';
 import { NET, EDGES, NODES, roadSdf, nearestRoad, nodeNear, onBridge } from './roadnet.js';
 import { riverSdf, inRiverBox, WATER_Y, BRIDGE_HOOK } from './rivercourse.js';
-import { quadToward, ccw } from './geom.js';
+import { quadToward, ccw, offsetPoly } from './geom.js';
+import { lotsIn } from './netlots.js';
 
 export const CURB = 0.15, MEDIAN_H = 0.18, PAVE = 4.5;
 const WHITE = new THREE.Color(1, 1, 1), LINE_W = new THREE.Color(0.9, 0.9, 0.86), LINE_Y = new THREE.Color(0.92, 0.7, 0.2), DECK = new THREE.Color(0.62, 0.6, 0.57), RAIL = new THREE.Color(0.35, 0.37, 0.4);
@@ -114,6 +115,15 @@ export function* netRegion(city, ctx, x0, z0, x1, z1, addCollider, brkKey) {
         if (Math.floor(s1 / 30) > Math.floor(s0 / 30) && riverSdf(mx, mz) < 0) for (const sd of [-0.6, 0.6]) { const p = P(sd * e.hw, 0.5, 0); G.props.box(p[0] - 0.8, p[2] - 0.8, p[0] + 0.8, p[2] + 0.8, WATER_Y - 3, -1.3, 4, DECK); }
       }
     }
+    if (over()) yield;
+  }
+  // -- The buildings: one on each plot whose middle is in this region (netlots.js), set back a metre from its edges.
+  for (const P of lotsIn(x0, z0, x1, z1)) {
+    let a = P.seed >>> 0; const rnd = () => { a = (a + 0x6D2B79F5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+    let bx0 = 1e9, bx1 = -1e9, bz0 = 1e9, bz1 = -1e9; for (const [x, z] of P.P) { bx0 = Math.min(bx0, x); bx1 = Math.max(bx1, x); bz0 = Math.min(bz0, z); bz1 = Math.max(bz1, z); }
+    ctx.setLot({ x0: bx0, x1: bx1, z0: bz0, z1: bz1 });
+    const inner = offsetPoly(ccw(P.P), -1.0); if (inner.length < 3) continue;
+    city.polyBuilding(ctx, ccw(inner), P.zone, Math.max(Math.abs(P.cx), Math.abs(P.cz)), rnd);
     if (over()) yield;
   }
   // -- The roundabouts: a ring of dashes round the island, and the island planted (a palm in the middle, bushes round it); a cul-de-sac's turning circle.

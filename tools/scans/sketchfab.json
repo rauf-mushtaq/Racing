@@ -1,0 +1,13 @@
+{
+  "note": "Openly licensed (CC Attribution) 3D scans chosen for the new city. Fetched by tools/scans/sketchfab.sh with a Sketchfab API token (SKETCHFAB_API_TOKEN). Each must be credited in assets/CREDITS.md.",
+  "models": [
+    { "uid": "143a2b1ea5eb4385ae90a73657aca3bc", "name": "Nathan Animated 003 - Walking 3D Man", "author": "renderpeople", "license": "CC-BY", "use": "people", "out": "scan_man_walk" },
+    { "uid": "dc448c3be0e74f96a55fb475a13433cf", "name": "Sophia Animated 003 - Animated 3D Woman", "author": "renderpeople", "license": "CC-BY", "use": "people", "out": "scan_woman_walk" },
+    { "uid": "e211ffd52a96416e89c0cc415a388d61", "name": "Dennis Posed 004 - Male Standing Business Model", "author": "renderpeople", "license": "CC-BY", "use": "people", "out": "scan_man_stand" },
+    { "uid": "07f308b81bc045c8917104a72ce2ffe4", "name": "Mei Posed 001 - Female Walking Business Model", "author": "renderpeople", "license": "CC-BY", "use": "people", "out": "scan_woman_stand" },
+    { "uid": "9f6d72adcc1a40c0aed1cc9496d8e40b", "name": "Black Modern Sedan Scan Retopo", "author": "vinrax", "license": "CC-BY", "use": "traffic", "out": "scan_sedan" },
+    { "uid": "4be117df2df0425e82e8a9ed85a0302d", "name": "Facade Skrivanova 8, Brno", "author": "3dhdscan", "license": "CC-BY", "use": "facade", "out": "scan_facade_a" },
+    { "uid": "4e20a4da0af146318d8c4d38b0266949", "name": "Facade Stankova 3, Brno", "author": "3dhdscan", "license": "CC-BY", "use": "facade", "out": "scan_facade_b" },
+    { "uid": "1d39f4695de54531bcdeb08ba91bdf82", "name": "DailyScan-004-Storefront", "author": "bkbklyn", "license": "CC-BY", "use": "storefront", "out": "scan_storefront" }
+  ]
+}

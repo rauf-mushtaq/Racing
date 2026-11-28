@@ -179,6 +179,7 @@
   "src/mocap.js",
   "src/motes.js",
   "src/moves.js",
+  "src/netlots.js",
   "src/newcity.js",
   "src/officers.js",
   "src/paintfx.js",
