@@ -17,7 +17,7 @@ import { Birds } from './birds.js';
 import { DOFPass } from './dof.js';
 import { City, SP, N, EDGE, laneOffset, queryColliders, signalState, breakProp, WETNESS, FACADE } from './city.js';
 import { groundAt, ROADS, BUNKERS, AIRFIELD, WORLD_LIM, isWater, SEA_Y } from './world.js';
-import { blockRect, HELIPAD_BLOCK } from './grid.js';
+import { blockRect, HELIPAD_BLOCK, hw } from './grid.js';
 import { ROOFS, roofAt, ladderNear, wayDown, streetSpot } from './roofs.js';
 import { inWater } from './rivercourse.js';
 import { nearestAvenue } from './avenues.js';
@@ -84,6 +84,7 @@ import { SeatedDriver } from './seated.js';
 import { Heli } from './heli.js';
 import { Bench } from './bench.js';
 import { SPOTS } from './buskers.js';
+import { Story, GANGS } from './story.js';
 
 // Test and debugging hooks (window.__game, __cam, __freeze, __noRender, __fixedRes) exist only when the page is opened with ?debug
 const DEBUG = new URLSearchParams(location.search).has('debug');
@@ -267,7 +268,7 @@ addEventListener('resize', resize);
 // World
 // ---------------------------------------------------------------------------
 const extraMats = [];
-let rides = null, gym, visit = null, dealer = null, stop = null, jail = null, brawl = null, motes = null, birds = null, heist = null, interior = null, melee = null, bigmap = null, heli = null, seated = null, grass = null, river = null, landmarks = null, buskers = null, structures, towns, sky, city, terrain, traffic, carMesh, heroMesh, gtMesh, police, fx, gates, hud, csm = null, probe = null, walker = null, arsenal = null, officers = null, footCam = null, debris = null, worldFx = null, peds = null, beams = null, rain = null;
+let story = null, rides = null, gym, visit = null, dealer = null, stop = null, jail = null, brawl = null, motes = null, birds = null, heist = null, interior = null, melee = null, bigmap = null, heli = null, seated = null, grass = null, river = null, landmarks = null, buskers = null, structures, towns, sky, city, terrain, traffic, carMesh, heroMesh, gtMesh, police, fx, gates, hud, csm = null, probe = null, walker = null, arsenal = null, officers = null, footCam = null, debris = null, worldFx = null, peds = null, beams = null, rain = null;
 const car = new Vehicle();
 const input = new Input();
 const driver = new Driver();
@@ -348,7 +349,7 @@ async function build() {
   dealer = new Dealer({ scene, interior, walker, audio, toast: (t, s) => hud.toast(t, s), settings, save, drive: (id, paint, v) => driveOut(id, paint, v) });     // (the car dealership: buy a car)
   // Rides that are not cars (rides.js): your motorbike beside your car at the start, a speedboat and a water scooter at the Port Meridian quay, a helicopter on
   // the helipad in the park south of the start.
-  rides = new Rides(scene); { const hp = helipadSpot(); rides.init([{ kind: 'bike', x: laneOffset(0, 2) + 2.5, z: START.z - 3, h: START.h }, { kind: 'speedboat', x: -3332, z: 690, h: -Math.PI / 2 + 0.3 }, { kind: 'jetski', x: -3331, z: 722, h: -Math.PI / 2 + 0.3 }, { kind: 'heli', x: hp.x, z: hp.z, h: Math.PI / 2 }]); rides.owned = new Set(settings.helis || []); }
+  rides = new Rides(scene); { const hp = helipadSpot(); rides.init([{ kind: 'bike', x: laneOffset(0, 2) + 2.5, z: START.z - 3, h: START.h }, { kind: 'speedboat', x: -3332, z: 690, h: -Math.PI / 2 + 0.3 }, { kind: 'jetski', x: -3331, z: 722, h: -Math.PI / 2 + 0.3 }, { kind: 'heli', x: hp.x, z: hp.z, h: Math.PI / 2 }, { kind: 'jet', x: AIRFIELD.x + 74, z: 3262, h: -Math.PI / 2 }, { kind: 'prop', x: AIRFIELD.x + 64, z: 3338, h: -Math.PI / 2 }]); rides.owned = new Set(settings.helis || []); }
   // Small crimes: one patrol car pulls you over (stop.js); a ticket, or arrest and the cells of a police station (jail.js).
   jail = new Jail({ scene, interior, walker, audio, toast: (t, s) => hud.toast(t, s), settings, save, fade: fn => fadeTo(fn), release: () => released() });
   // What is seen inside a building as well as in the street: the gun in hand, the grenades, the bullet holes, the sparks and tracers of a shot.
@@ -371,6 +372,26 @@ async function build() {
     focus: mapFocus, route: () => game.route, waypoint: () => game.waypoint, found: () => settings.found || [], canTeleport: teleportWhy, teleport: teleportTo,
     rides: () => (rides ? rides.list.filter(r => r.mesh && (!r.craft || r.craft !== game.craft) && !(r.kind === 'bike' && carMesh === r.mesh && !game.onFoot)).map(r => ({ kind: r.kind, x: r.mesh.position.x, z: r.mesh.position.z })) : []),
     setWaypoint: p => { game.waypoint = p; if (!p) hud.nav(null); else hud.toast('WAYPOINT SET', 1.2); },
+    story: () => (story ? story.mapMarks() : []),
+  });
+  // The story (story.js): its missions, its people and the gangs on their turf.
+  story = new Story({
+    scene, hud, audio, settings, save, walker, game, brawl,
+    ground: (x, z) => groundAt(x, z).y, spot: (x, z, foot) => sidewalkSpot(x, z, foot), clear: (x, z) => !solidAt(x, z) && !isWater(x, z),
+    focus: () => game.craft || (game.onFoot ? walker : car), craft: () => game.craft, inside: () => !!game.inside, wanted: () => !!(game.chaseOn || game.stopOn),
+    vehicle: () => (game.craft ? (game.craft.kind === 'heli' ? 'heli' : game.craft.cfg && game.craft.cfg.aircraft ? game.craft.kind : 'boat') : game.onFoot ? 'foot' : carMesh.userData.bike ? 'bike' : 'car'),
+    canStart: () => game.state === 'free' && game.onFoot && walker.active && !game.inside && !game.chaseOn && !game.stopOn && !game.craft && !game.route && !(jail && jail.active) && !walker.roof && !game.climb && !game.ko,
+    showHint: () => game.state === 'free' && !game.inside && !game.chaseOn && !game.route,
+    startWanted: stars => { if (game.chaseOn) police.addHeat(0.8); else startWanted('story', stars); },
+    pay: n => { settings.cash = (settings.cash || 0) + n; save(); },
+    own: key => { rides.owned.add(key); settings.helis = [...new Set([...(settings.helis || []), key])]; save(); },
+    car: () => (!game.onFoot && !game.craft && game.state === 'free' ? { x: car.x, z: car.z, vel: car.worldVel() } : null),
+    bump: (nx, nz, depth, rel) => { car.x += nx * depth; car.z += nz * depth; car.vx *= 0.72; car.vy *= 0.5; game.shake = Math.max(game.shake, Math.min(0.8, rel / 25)); },
+    thump: k => audio.thump(k), boom: (x, z) => { police.fx.explosion(x, groundAt(x, z).y + 0.8, z, 0.9); police.onBoom && police.onBoom(x, z, 0.9); },
+    makeCar: (model, color) => { const md = traffic.models.find(m => m.name === model) || traffic.models.find(m => m.near && m.driver) || traffic.models[0]; if (!md || !md.near) return null; const mesh = makeFleetCar(md, new THREE.Color(color), traffic.mats, probe ? probe.rt.texture : null); scene.add(mesh); return mesh; },
+    dropCar: mesh => { scene.remove(mesh); disposeFleetCar(mesh); },
+    makeWalker: key => new Walker(scene, key, { lite: true }), dropWalker: w => { w.show(false); scene.remove(w.mesh); scene.remove(w.blob); },
+    lend: kind => { const r = rides.list.find(q => q.kind === kind); if (r) r.stolen = true; },
   });
   car.reset(START.x, START.z, START.h);
   { const id = settings.myCar, g = settings.garage || {}; if (id && id !== STARTER && CAR_BY_ID[id] && g[id]) { await Promise.race([loadScan(id).catch(() => {}), new Promise(r => setTimeout(r, 15000))]); chooseCar(id, g[id].paint); } }      // (the car you bought last time: its real model first)
@@ -590,14 +611,15 @@ function takeRide(r) {
   }
   // A boat or the helicopter: you are aboard (still counted as off the car: it stays parked where it is), and it is what you control.
   const c = r.craft; if (!c) return false;
-  const steal = !!r.roof && !rides.owned.has(r.roof) && !r.stolen;
+  const air = !!c.cfg.aircraft, steal = (!!r.roof || air) && !rides.owned.has(rides.ownKey(r)) && !r.stolen;
   beginBlend(); game.craft = c; game.craftRide = r; walker.show(false); arsenal.holster(); arsenal.clear(); if (officers) officers.standDown();
   if (seated) { if (c.ud.noRider) seated.mount(null); else seated.mount(c.mesh); }
   if (c.kind === 'heli') c.spool = Math.max(c.spool, 0);
   game.craftCam = { yaw: c.h, pitch: 0.18, dyaw: 0, dpitch: 0, idle: 0, init: false }; game.head = null;
   craftButtons(true); setState('free'); applyVolume(); audio.door(); audio.init();
-  if (steal) { r.stolen = true; if (game.chaseOn) police.addHeat(0.6); else if ((game.clock || 0) >= (game.noWanted || 0)) { startWanted('heli'); hud.toast('HELICOPTER STOLEN: THE POLICE ARE ON THEIR WAY', 2.4); return true; } }
-  hud.toast(c.kind === 'heli' ? 'SPACE CLIMBS · Z DESCENDS · W/S FORWARD AND BACK · A/D TURN' : 'W GOES · S SLOWS AND REVERSES · A/D STEER · SHIFT FOR MORE', 3.2);
+  if (steal) { r.stolen = true; if (game.chaseOn) police.addHeat(0.6); else if ((game.clock || 0) >= (game.noWanted || 0)) { startWanted('heli'); hud.toast((air ? 'PLANE' : 'HELICOPTER') + ' STOLEN: THE POLICE ARE ON THEIR WAY', 2.4); return true; } }
+  if (story) story.event('ride', { kind: r.kind });
+  hud.toast(air ? 'W/S THROTTLE · SPACE PULLS UP · Z NOSE DOWN · A/D BANK · SHIFT BOOST · TAKE OFF AT ' + Math.round(c.cfg.vr * 3.6) + ' KM/H' : c.kind === 'heli' ? 'SPACE CLIMBS · Z DESCENDS · W/S FORWARD AND BACK · A/D TURN' : 'W GOES · S SLOWS AND REVERSES · A/D STEER · SHIFT FOR MORE', 3.2);
   return true;
 }
 // Off the boat (onto the quay or the shore) or out of the landed helicopter.
@@ -612,6 +634,14 @@ function leaveCraft(force) {
   if (seated) seated.mount(carMesh);
   game.onFoot = true; game.head = null; setState('free');
   return true;
+}
+// A plane wrecked (rides.js): it blows up where it hit, and you are thrown clear, hurt (the wreck is back on the apron, as new, once you are far away).
+function planeCrash(c) {
+  c.crashed = false; const y = c.y + 1;
+  police.fx.explosion(c.x, y, c.z, 1.4); police.onBoom && police.onBoom(c.x, c.z, 1.4); game.shake = 1;
+  setTimeout(() => police.fx.explosion(c.x, c.floor(c.x, c.z) + 1, c.z, 0.9), 700);
+  leaveCraft(true); if (story) story.event('crash', { kind: c.kind });
+  hurtPlayer(55); hud.toast('CRASHED', 2.2);
 }
 // ---- Rooftops (roofs.js) -----------------------------------------------------------------------------------------------------------------
 // Up or down the steel ladder on the outside of a tower: you face the wall and climb, rung by rung (quicker on a taller tower, so it is never more
@@ -653,8 +683,9 @@ function buyRide() {
   const N = rides && rides.near(walker); if (!N || !N.buy) return;
   const cash = settings.cash || 0;
   if (cash < N.buy) { hud.toast('NOT ENOUGH MONEY: $' + N.buy.toLocaleString('en-US') + ' (YOU HAVE $' + cash.toLocaleString('en-US') + ')', 2.2); audio.beep(300, 0.06, 0.15); return; }
-  settings.cash = cash - N.buy; settings.helis = [...new Set([...(settings.helis || []), N.ride.roof])]; rides.owned.add(N.ride.roof); save();
-  hud.toast('HELICOPTER BOUGHT FOR $' + N.buy.toLocaleString('en-US') + ': IT IS YOURS', 2.4); audio.beep(1500, 0.08, 0.2); setTimeout(() => audio.beep(2100, 0.12, 0.2), 90);
+  const key = rides.ownKey(N.ride), air = key.startsWith('plane:');
+  settings.cash = cash - N.buy; settings.helis = [...new Set([...(settings.helis || []), key])]; rides.owned.add(key); save();
+  hud.toast((air ? (N.ride.kind === 'jet' ? 'JET' : 'PLANE') : 'HELICOPTER') + ' BOUGHT FOR $' + N.buy.toLocaleString('en-US') + ': IT IS YOURS', 2.4); audio.beep(1500, 0.08, 0.2); setTimeout(() => audio.beep(2100, 0.12, 0.2), 90);
 }
 input.on('buy', buyRide);
 // The touch buttons a craft uses (the on-foot stick and three of its buttons, renamed); the rest are hidden (body.craft, index.html).
@@ -678,6 +709,7 @@ function craftCam(dt) {
 // The craft's engine for the sound: revs from the throttle (a boat) or the rotor (the helicopter).
 const craftSound = { rpm: 900, throttle: 0, speed: 0, shiftT: 0, slipR: 0, slipF: 0, spinR: 0, lockF: 0, onGrass: false };
 function craftAudio(c, f) {
+  if (c.cfg && c.cfg.aircraft) { craftSound.throttle = c.thr; craftSound.speed = c.speed; craftSound.rpm = 800 + c.spool * 3600; return craftSound; }
   const thr = c.kind === 'heli' ? c.spool * (0.55 + 0.25 * Math.abs((f.jump ? 1 : 0) - (f.crouch ? 1 : 0)) + 0.2 * Math.abs(f.my || 0)) : Math.max(0, f.my || 0);
   craftSound.throttle = thr; craftSound.speed = c.speed; craftSound.rpm = c.kind === 'heli' ? 700 + c.spool * 2600 : 900 + thr * 3800 + c.speed * 60;
   return craftSound;
@@ -798,6 +830,7 @@ function takeCar(T) {
 // Taking a car: a patrol car is sent (or another charge, if one is already on its way; a chase gets hotter).
 function carCrime(kind) {
   if (game.state !== 'free' || game.route) return;
+  if (story && story.perk('cars') && (kind === 'jack' || kind === 'theft')) { setTimeout(() => hud.toast('A KING: NOBODY CALLS IT IN', 1.4), 1300); return; }          // (one of the Kings)
   if (game.chaseOn) { police.addHeat(0.35); return; }
   if (game.stopOn) { stop.add(kind); return; }
   if ((game.clock || 0) < (game.noWanted || 0)) return;
@@ -821,6 +854,7 @@ function leaveCar(force) {
 }
 input.on('use', () => {
   if (game.state !== 'free') return;
+  if (story && (story.cut || story.say)) return;                                                                                                       // (F moves the talk on: story.js)
   if (stop && stop.choosing) { stop.use(); return; }                                                                                                    // (at the window: pay the fine, or go quietly)
   if (jail && jail.booking) { jail.use(); return; }
   if (game.inside) { const r = game.insideT > 0.5 && (gym && gym.active ? gym.use() : jail && jail.active ? jail.use() : dealer && dealer.active ? (dealer.use() || visit.use()) : visit && visit.active ? visit.use() : heist.use()); if (r === 'exit') leaveVenue(); else if (r === 'roof') liftToRoof(); return; }    // (in a building: the button does what the prompt says)
@@ -883,6 +917,7 @@ function footUpdate(dt, raw) {
 }
 
 function startChase() {
+  if (story) story.abandon();
   if (game.craft) leaveCraft(true);
   game.route = null; game.waypoint = null; gates.clear(); hud.race(null); hud.nav(null);
   game.chaseOn = true; game.gadgets = true; game.wanted = false; game.onFoot = false; walker.show(false); swapCar('gt');
@@ -969,6 +1004,7 @@ function startFree() {
 }
 
 function startEvent(ev) {
+  if (story) story.abandon();
   if (game.craft) leaveCraft(true);
   endChase(); swapCar('hero'); game.onFoot = false; walker.show(false);
   const route = buildRoute(ev);
@@ -1094,6 +1130,23 @@ function snapToRoad(x, z) {
   for (const c of out) { if (Math.abs(c.x) < EDGE + 40 && Math.abs(c.z) < EDGE + 40) city.loadNow(c.x, c.z, 0); if (spotClear(c.x, c.z)) return c; }
   return null;
 }
+// A spot on the pavement near (x, z), facing the road (the story's markers, and where its people stand); or, not on foot, a spot in a lane.
+function sidewalkSpot(x, z, foot = true) {
+  const ok = (px, pz) => { if (Math.abs(px) < EDGE + 40 && Math.abs(pz) < EDGE + 40) city.loadNow(px, pz, 0); return spotClear(px, pz) && !solidAt(px, pz); };
+  if (foot && Math.abs(x) < EDGE - 10 && Math.abs(z) < EDGE - 10) {
+    const av = nearestAvenue(x, z), kx = Math.round(x / SP), kz = Math.round(z / SP), alongZ = Math.abs(x - kx * SP) <= Math.abs(z - kz * SP);
+    if (!(av && av.d < av.a.W + 8)) {
+      const s0 = Math.sign(alongZ ? x - kx * SP : z - kz * SP) || 1;
+      for (let k = 0; k <= 30; k++) for (const e of k ? [1, -1] : [1]) for (const side of [s0, -s0]) {
+        if (alongZ) { const pz = z + e * k * 4, px = kx * SP + side * (hw(kx) + 2.6), jz = Math.round(pz / SP); if (Math.abs(pz - jz * SP) < hw(jz) + 5) continue; if (ok(px, pz)) return { x: px, z: pz, h: side > 0 ? -Math.PI / 2 : Math.PI / 2 }; }
+        else { const px = x + e * k * 4, pz = kz * SP + side * (hw(kz) + 2.6), jx = Math.round(px / SP); if (Math.abs(px - jx * SP) < hw(jx) + 5) continue; if (ok(px, pz)) return { x: px, z: pz, h: side > 0 ? Math.PI : 0 }; }
+      }
+    }
+  }
+  const s = snapToRoad(x, z); if (!s) return null; if (!foot) return s;
+  for (const d of [7, 9.5, 12, 5]) { const px = s.x - Math.cos(s.h) * d, pz = s.z + Math.sin(s.h) * d; if (ok(px, pz)) return { x: px, z: pz, h: s.h + Math.PI / 2 }; }
+  return s;
+}
 function teleportTo(x, z) {
   const why = teleportWhy(); if (why) { hud.toast(why, 1.8); return null; }
   const spot = snapToRoad(x, z); if (!spot) { hud.toast('NO ROOM THERE: TRY ANOTHER SPOT', 2); return null; }
@@ -1114,8 +1167,15 @@ input.on('fullscreen', toggleFullscreen);
 function togglePause() {
   if (game.state === 'map') { toggleMap(); return; }
   if (game.state === 'paused') { $('pause-panel').classList.add('hidden'); setState(game.prev); audio.resume(); }
-  else if (['free', 'race', 'countdown'].includes(game.state)) { game.prev = game.state; setState('paused'); }
+  else if (['free', 'race', 'countdown'].includes(game.state)) { game.prev = game.state; setState('paused'); pauseStory(); }
 }
+// The story on the pause screen: how far you are, your gang and its perk, and the mission you are in (which you can give up).
+function pauseStory() {
+  const el = $('pause-story'), ab = $('p-abandon'); if (!el || !story) return; const S = story.summary, g = S.gang && GANGS[S.gang];
+  el.innerHTML = 'STORY ' + S.done + ' / ' + S.total + (g ? '<br>' + g.name + ': ' + g.perkText : '') + (S.current ? '<br>MISSION: ' + story.find(S.current).title : '');
+  el.classList.toggle('hidden', game.prev !== 'free'); ab.classList.toggle('hidden', !S.current);
+}
+$('p-abandon') && $('p-abandon').addEventListener('click', () => { if (story) story.abandon(); togglePause(); });
 input.on('pause', togglePause);
 input.on('back', () => { if (game.state === 'paused' || game.state === 'map') togglePause(); else if (armedNow()) melee.kick(); });
 input.on('kick', () => { if (armedNow()) melee.kick(); });
@@ -1174,7 +1234,7 @@ const menus = initMenus({
   get heroMesh() { return heroMesh; }, get gates() { return gates; }, get footCam() { return footCam; },
   chooseCar(id, paint) { chooseCar(id, paint); swapCar('hero'); }, leaveCraft: f => leaveCraft(f),
 });
-const toMenu = () => { if (game.craft) leaveCraft(true); if (game.inside) forceLeave(); menus.toMenu(); };
+const toMenu = () => { if (story) story.abandon(); if (game.craft) leaveCraft(true); if (game.inside) forceLeave(); menus.toMenu(); };
 
 // ---------------------------------------------------------------------------
 // Simulation
@@ -1245,12 +1305,13 @@ function endStop() { if (!game.stopOn) return; game.stopOn = false; if (stop.act
 // Drove off, ran or hid from it: only that patrol car comes after you (police.js solo). Anything worse: every unit.
 function escalateStop(kind) {
   game.stopOn = false; game.chaseOn = true; game.wanted = true; game.gadgets = true; applyAids();
-  police.escalate(who(), kind === 'gun' || kind === 'kill' || kind === 'copcar' || kind === 'heli' ? 1.9 : kind === 'officer' || kind === 'ram' ? 1.6 : 1.3, 3, SOLO.has(kind), HIDE_CITY);
+  police.escalate(who(), kind === 'gun' || kind === 'kill' || kind === 'copcar' || kind === 'heli' ? 1.9 : kind === 'officer' || kind === 'ram' ? 1.6 : 1.3, 3, SOLO.has(kind), HIDE_CITY * (story && story.perk('ghost') ? 0.5 : 1));
   driver.gprev = {}; game.gprev = {}; applyVolume(); if (settings.music) chaseMusic.start(); setState('free');
   audio.beep(880, 0.12); setTimeout(() => audio.beep(660, 0.2), 140);
 }
 // Arrested: the patrol car takes you to the nearest police station (or, if none has been built yet, a station's cells all the same) and you are booked.
 function arrest(V) {
+  if (story) story.event('arrest');
   const loot = game.carried || 0; game.carried = 0;
   const rec = settings.record || (settings.record = { arrests: 0, fines: 0, days: 0 }); rec.arrests = (rec.arrests || 0) + 1; save();
   endStop(); if (game.chaseOn) endChase();
@@ -1317,8 +1378,10 @@ function enterVenue(v, instant) {
 function leaveVenue(instant) {
   if (!interior.active) return false;
   const go = () => {
-    const r = game.venueRet, loot = heist.loot; heist.end(); if (gym) gym.end(); if (jail) jail.end(); if (visit) visit.end(); if (dealer) dealer.end(); interior.exit(); game.inside = null; footCam.dist = 3.5;
+    const r = game.venueRet, vk = game.inside && game.inside.kind, mult = story && story.perk('loot') ? 1.3 : 1, loot = Math.round(heist.loot * mult); heist.end(); if (gym) gym.end(); if (jail) jail.end(); if (visit) visit.end(); if (dealer) dealer.end(); interior.exit(); game.inside = null; footCam.dist = 3.5;
     walker.place(r.x, r.z, r.h); footCam.reset(r.h);
+    if (loot > 0 && mult > 1) setTimeout(() => hud.toast('SYNDICATE FENCES: +30%', 1.6), 900);
+    if (story) story.event('robbed', { kind: vk, loot });
     if (loot > 0) { settings.heists = (settings.heists || 0) + 1; game.carried = (game.carried || 0) + loot; if (!game.chaseOn) bankCarried(); else hud.toast('BAG $' + game.carried.toLocaleString('en-US') + ': SAFE WHEN YOU LOSE THE POLICE', 3); }
   };
   if (instant) go(); else fadeTo(go);
@@ -1361,12 +1424,13 @@ function heistTargets() { return heist && heist.active ? heist.targets() : null;
 // Hurt: in a chase it is the armour of the chase (police.health, and nothing left means the chase is lost); in a fight in the street (or a hold-up) it is your own health, which comes
 // back slowly when nobody is hitting you. With none left you are knocked out.
 function hurtPlayer(d) {
+  if (story && story.perk('tough')) d *= 0.66;                                                     // (a Viper: hard as nails)
   if (game.chaseOn) { police.health -= d; police.damageFlash = Math.min(1, police.damageFlash + 0.22); police.shake = Math.min(1, police.shake + 0.1); return; }
   game.hp = Math.max(0, (game.hp ?? 100) - d); game.hpT = 0; game.hurtFlash = Math.min(1, (game.hurtFlash || 0) + 0.28);
   if (game.hp <= 0 && !game.ko) knockedOut();
 }
 function knockedOut() {
-  game.ko = true; if (interior && interior.active) forceLeave(); game.carried = 0;
+  game.ko = true; if (story) story.event('ko'); if (interior && interior.active) forceLeave(); game.carried = 0;
   if (game.onFoot && walker.active && !walker.ragdoll) { walker.knockDown(-Math.sin(walker.h) * 1.2, -Math.cos(walker.h) * 1.2, { at: 'head', vy: 0.4 }); walker.downT = 1e9; }      // (he crumples)
   const cash = settings.cash || 0, bill = Math.min(cash, Math.round((cash * 0.06 + 40) / 10) * 10); settings.cash = cash - bill; save();
   hud.toast('KNOCKED OUT' + (bill ? ': $' + bill.toLocaleString('en-US') + ' HOSPITAL BILL' : ''), 3.4); audio.beep(220, 0.3, 0.25);
@@ -1399,11 +1463,13 @@ function startWanted(kind, stars) {
   if (game.stopOn) { stop.escalate(kind); return; }                            // (a patrol car is already here: it calls everyone)
   if (jail && jail.active && jail.locked) return;
   game.chaseOn = true; game.wanted = true; game.gadgets = true; applyAids();      // (the car's hidden guns, missiles, bombs, oil, smoke and armour are live while the police are after you)
-  police.start(who(), traffic, { heat: kind === 'robbery' ? (stars || 1) + 0.2 : kind === 'gun' ? 1.6 : kind === 'kill' ? 2.2 : kind === 'copcar' ? 1.9 : 1.2, near: kind === 'robbery' ? 2 + (stars || 1) : 4, hide: HIDE_CITY });
+  const ghost = story && story.perk('ghost');
+  if (ghost && kind === 'robbery' && (stars || 1) > 1) stars = stars - 1;                         // (a Saint: one star less)
+  police.start(who(), traffic, { heat: kind === 'robbery' || kind === 'story' ? (stars || 1) + 0.2 : kind === 'gun' ? 1.6 : kind === 'kill' ? 2.2 : kind === 'copcar' ? 1.9 : 1.2, near: kind === 'robbery' || kind === 'story' ? 2 + (stars || 1) : 4, hide: HIDE_CITY * (ghost ? 0.5 : 1) });
   driver.gprev = {}; game.gprev = {};
   applyVolume(); if (settings.music) chaseMusic.start();
   setState('free');
-  hud.toast((kind === 'copcar' ? 'YOU TOOK A POLICE CAR' : kind === 'kill' ? 'SOMEONE IS DEAD' : kind === 'assault' ? 'ASSAULT' : kind === 'robbery' ? 'ROBBERY IN PROGRESS' : kind === 'break' ? 'YOU SMASHED SOMETHING' : kind === 'ped' ? 'YOU KNOCKED SOMEONE DOWN' : kind === 'gun' ? 'SHOTS FIRED' : 'YOU HIT A CAR') + ': POLICE ON THE WAY', 2.6); audio.beep(880, 0.12); setTimeout(() => audio.beep(660, 0.2), 140);
+  hud.toast((kind === 'story' ? 'THEY KNOW YOUR FACE' : kind === 'copcar' ? 'YOU TOOK A POLICE CAR' : kind === 'kill' ? 'SOMEONE IS DEAD' : kind === 'assault' ? 'ASSAULT' : kind === 'robbery' ? 'ROBBERY IN PROGRESS' : kind === 'break' ? 'YOU SMASHED SOMETHING' : kind === 'ped' ? 'YOU KNOCKED SOMEONE DOWN' : kind === 'gun' ? 'SHOTS FIRED' : 'YOU HIT A CAR') + ': POLICE ON THE WAY', 2.6); audio.beep(880, 0.12); setTimeout(() => audio.beep(660, 0.2), 140);
   setTimeout(() => { if (game.chaseOn && game.wanted && !game.onFoot && isHome()) hud.toast(input.lastDevice === 'touch' || LOW_POWER ? 'THE CAR HAS GUNS, MISSILES AND MORE: USE THE BUTTONS' : 'GADGETS: J GUNS  K MISSILE  L BOMB  O OIL  I SMOKE  H ARMOUR', 3.4); }, 2800);
 }
 
@@ -1465,6 +1531,8 @@ function updateCarMesh(dt, alpha) {
 }
 
 function updateCamera(dt, pose) {
+  if (story && story.cut && game.state === 'free' && story.cutCam(camera)) { camInit = false; game.wasCut = true; return; }
+  if (game.wasCut) { game.wasCut = false; beginBlend(0.6); }
   if (game.craft && game.state !== 'menu') { craftCam(dt); camInit = false; return; }
   if (game.onFoot && game.state !== 'menu') {
     const f = game.foot || {}, still = game.state === 'paused' || game.state === 'map';
@@ -1642,7 +1710,7 @@ function weaponHud() {
 }
 function waypointUpdate() {
   const w = game.waypoint;
-  if (!w) { hud.nav(null); return; }
+  if (!w) { const o = story && story.objective(); if (!o) { hud.nav(null); return; } const Fx = mapFocus(), dx = o.x - Fx.x, dz = o.z - Fx.z, camH = Math.atan2(camLook.x - camera.position.x, camLook.z - camera.position.z); hud.nav({ arrow: wrapAngle(camH - Math.atan2(dx, dz)), dist: Math.hypot(dx, dz), waypoint: false }); return; }
   const Fx = game.onFoot ? walker : car, dx = w.x - Fx.x, dz = w.z - Fx.z, dist = Math.hypot(dx, dz);
   if (dist < 25) { game.waypoint = null; hud.nav(null); hud.toast('YOU HAVE ARRIVED', 2); return; }
   const camH = Math.atan2(camLook.x - camera.position.x, camLook.z - camera.position.z);
@@ -1701,7 +1769,8 @@ function tickBody(dt) {
   frameAvg = lerp(frameAvg, dt * 1000, 0.05);
 
   WIND.value = (performance.now() / 1000) % 3600;
-  const raw = driver.shape(bench.on ? bench.read(dt) : input.read(dt), dt, car.speed);
+  let raw = driver.shape(bench.on ? bench.read(dt) : input.read(dt), dt, car.speed);
+  if (story && story.cut) raw = { ...raw, steer: 0, gas: 0, brake: 1, handbrake: true, nitro: false, foot: { ...(raw.foot || {}), mx: 0, my: 0, dyaw: 0, dpitch: 0, sprint: false, jump: false, crouch: false }, arms: { ...(raw.arms || {}), fire: false, aim: false } };
   const st = game.state;
   const driving = st === 'free' || st === 'race';
   const craft = game.craft && st === 'free' ? game.craft : null;            // (aboard a boat or the helicopter: rides.js)
@@ -1728,7 +1797,7 @@ function tickBody(dt) {
     const sig = signalState(game.clock);
     if (sig.Z !== game.sigZ || sig.X !== game.sigX) { game.sigZ = sig.Z; game.sigX = sig.X; city.setSignals(sig); }
     extraCars.length = 0; if (foot || craft) extraCars.push(car); for (const l of left) extraCars.push(l);
-    if (craft) { craft.update(dt, raw.foot || {}); if (craft.bump > 6) { game.shake = Math.max(game.shake, Math.min(1, craft.bump / 20)); audio.thump(Math.min(1, craft.bump / 15)); } craft.bump = 0; }
+    if (craft) { craft.update(dt, raw.foot || {}); if (craft.bump > 6) { game.shake = Math.max(game.shake, Math.min(1, craft.bump / 20)); audio.thump(Math.min(1, craft.bump / 15)); } craft.bump = 0; if (craft.crashed) planeCrash(craft); }
     traffic.extra = extraCars.length ? extraCars : null; traffic.mine = left;
     prof.mark('physics');
     if (foot) footUpdate(dt, raw);
@@ -1737,13 +1806,14 @@ function tickBody(dt) {
     prof.mark('traffic');
     peds.update(dt, F, camera, sig);
     if (brawl) { brawl.update(dt); brawlHud(dt); }
+    if (story && st === 'free') story.update(dt);
     if (buskers) buskers.update(dt, F, camera);
     prof.mark('peds');
     if (!foot && car.speed > 13 && (game.scareT = (game.scareT || 0) - dt) <= 0) { game.scareT = 0.35; peds.scare(car.x + Math.sin(car.h) * 9, car.z + Math.cos(car.h) * 9, 9, 3); }
     if (game.chaseOn || game.stopOn || (stop && stop.active)) chaseUpdate(dt, raw);
     prof.mark('chase');
     if (st === 'race' || st === 'countdown') raceUpdate(dt);
-    else if (st === 'free' && !game.chaseOn) waypointUpdate();
+    else if (st === 'free' && (!game.chaseOn || (story && story.m))) waypointUpdate();
     if ((st === 'free' && !game.chaseOn) || st === 'race') checkDiscoveries();
     updatePrompt();
   }
@@ -1803,6 +1873,7 @@ function tickBody(dt) {
   if (st === 'free' || st === 'race' || st === 'countdown') {
     if (craft) { const t = craft.hud(); if ($('craft-hud').textContent !== t) $('craft-hud').textContent = t; }
     else if (!foot) hud.drawDial(car, settings.units, { abs: car.abs, esp: car.esp, tcs: car.tcs });
+    if (story && ((game.marksT = (game.marksT || 0) - dt) <= 0)) { game.marksT = 0.25; hud.marks = story.mapMarks(); }
     hud.drawMap(mapFocus(), traffic, game.route, game.next, game.waypoint, game.chaseOn || game.stopOn ? police : null);
   }
   if (game.chaseOn) hud.chase(st === 'paused' || st === 'map' ? null : police, game.clock || 0);
@@ -1864,4 +1935,4 @@ function simulate(secs, inp, shaped = false) {
   }
   car.px = car.x; car.pz = car.z; car.ph = car.h;
 }
-if (DEBUG) window.__game = { startClimb, liftToRoof, offRoof, buyRide, roofThings, get rides() { return rides; }, leaveCraft, takeRide, get craft() { return game.craft; }, get dealer() { return dealer; }, chooseCar, driveOut, garageCars, get heroSpec() { return heroSpec; }, get ventoMesh() { return ventoMesh; }, left, carToTake, takeCar, homeCar, isHome, stolen, get stop() { return stop; }, get jail() { return jail; }, arrest, report, released, get gym() { return gym; }, get brawl() { return brawl; }, knockedOut, get dof() { return dofPass; }, get motes() { return motes; }, get birds() { return birds; }, get composer() { return composer; }, get heist() { return heist; }, hurtPlayer, bankCarried, venueNear, buildingNear, get visit() { return visit; }, VENUE_TYPES, get interior() { return interior; }, enterVenue, leaveVenue, get melee() { return melee; }, assault, bench, startBench, get bigmap() { return bigmap; }, toggleMap, teleportTo, snapToRoad, spotClear, teleportWhy, get heli() { return heli; }, get seated() { return seated; }, prof, guard, applyGuard, GPU_LADDER, CPU_LADDER, get arsenal() { return arsenal; }, get officers() { return officers; }, simulate, driver, input, tick, game, get walker() { return walker; }, get footCam() { return footCam; }, enterCar, leaveCar, setState, toMenu, get hud() { return hud; }, crime, startWanted, resumeFreeRoam, get debris() { return debris; }, get peds() { return peds; }, get worldFx() { return worldFx; }, startChase, endChase, swapCar, get police() { return police; }, get carMesh() { return carMesh; }, get gtMesh() { return gtMesh; }, get heroMesh() { return heroMesh; }, car, Q, get grade() { return grade; }, get ao() { return aoPass; }, get gi() { return giPass; }, SSR, applyWeather, get grass() { return grass; }, get structures() { return structures; }, get towns() { return towns; }, get river() { return river; }, get landmarks() { return landmarks; }, get buskers() { return buskers; }, get city() { return city; }, get terrain() { return terrain; }, get traffic() { return traffic; }, camera, scene, renderer, startEvent, startFree, EVENTS, settings };
+if (DEBUG) window.__game = { get story() { return story; }, sidewalkSpot, planeCrash, startClimb, liftToRoof, offRoof, buyRide, roofThings, get rides() { return rides; }, leaveCraft, takeRide, get craft() { return game.craft; }, get dealer() { return dealer; }, chooseCar, driveOut, garageCars, get heroSpec() { return heroSpec; }, get ventoMesh() { return ventoMesh; }, left, carToTake, takeCar, homeCar, isHome, stolen, get stop() { return stop; }, get jail() { return jail; }, arrest, report, released, get gym() { return gym; }, get brawl() { return brawl; }, knockedOut, get dof() { return dofPass; }, get motes() { return motes; }, get birds() { return birds; }, get composer() { return composer; }, get heist() { return heist; }, hurtPlayer, bankCarried, venueNear, buildingNear, get visit() { return visit; }, VENUE_TYPES, get interior() { return interior; }, enterVenue, leaveVenue, get melee() { return melee; }, assault, bench, startBench, get bigmap() { return bigmap; }, toggleMap, teleportTo, snapToRoad, spotClear, teleportWhy, get heli() { return heli; }, get seated() { return seated; }, prof, guard, applyGuard, GPU_LADDER, CPU_LADDER, get arsenal() { return arsenal; }, get officers() { return officers; }, simulate, driver, input, tick, game, get walker() { return walker; }, get footCam() { return footCam; }, enterCar, leaveCar, setState, toMenu, get hud() { return hud; }, crime, startWanted, resumeFreeRoam, get debris() { return debris; }, get peds() { return peds; }, get worldFx() { return worldFx; }, startChase, endChase, swapCar, get police() { return police; }, get carMesh() { return carMesh; }, get gtMesh() { return gtMesh; }, get heroMesh() { return heroMesh; }, car, Q, get grade() { return grade; }, get ao() { return aoPass; }, get gi() { return giPass; }, SSR, applyWeather, get grass() { return grass; }, get structures() { return structures; }, get towns() { return towns; }, get river() { return river; }, get landmarks() { return landmarks; }, get buskers() { return buskers; }, get city() { return city; }, get terrain() { return terrain; }, get traffic() { return traffic; }, camera, scene, renderer, startEvent, startFree, EVENTS, settings };

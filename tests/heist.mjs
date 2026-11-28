@@ -14,10 +14,11 @@ try {
 
   console.log('the places');
   const info = await ev(() => { const g = window.__game, T = g.VENUE_TYPES; return Object.values(T).filter(t => !t.gym && !t.station && !t.visit && !t.dealer).map(t => ({ kind: t.kind, tier: t.tier, stars: t.stars, delay: t.delay, press: t.press, dmg: t.dmg, worth: t.worth })); });
-  const order = ['petrol', 'shop', 'jeweller', 'bank', 'museum'];
-  check('five kinds of place, from tier 1 to tier 5', info.length === 5 && order.every((k, i) => info.find(t => t.kind === k && t.tier === i + 1)), JSON.stringify(info.map(t => t.kind)));
+  const order = ['petrol', 'shop', 'jeweller', 'bank', 'museum'], more = ['pawn', 'pharmacy', 'casino'];
+  check('five kinds of place, from tier 1 to tier 5 (and three more in between: a pawn shop, a pharmacy, a casino)', info.length === 8 && order.every((k, i) => info.find(t => t.kind === k && t.tier === i + 1)) && more.every(k => info.find(t => t.kind === k && t.tier >= 2 && t.tier <= 4)), JSON.stringify(info.map(t => t.kind)));
+  const base = order.map(k => info.find(t => t.kind === k));
   check('each is harder: more stars, quicker police, shorter time before the alarm, harder-shooting guards',
-    info.every((t, i) => i === 0 || (t.stars >= info[i - 1].stars && t.delay <= info[i - 1].delay && t.press[1] <= info[i - 1].press[1] && t.dmg >= info[i - 1].dmg)) && info[4].stars > info[0].stars && info[4].delay < info[0].delay, JSON.stringify(info));
+    base.every((t, i) => i === 0 || (t.stars >= base[i - 1].stars && t.delay <= base[i - 1].delay && t.press[1] <= base[i - 1].press[1] && t.dmg >= base[i - 1].dmg)) && base[4].stars > base[0].stars && base[4].delay < base[0].delay, JSON.stringify(base));
 
   // Room by room: what is in each, and that it gets harder.
   const rooms = {};

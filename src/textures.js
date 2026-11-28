@@ -552,6 +552,7 @@ export const SIGN_NAMES = ['DINER', 'TACOS', 'MOTEL', 'DONUTS', 'PIZZA', 'COFFEE
 // The last four cells of the atlas are for the civic buildings: a bank, a hotel, a cinema, a cash machine.
 export const SPECIAL_NAMES = ['PETROL', '24H SHOP', 'JEWELLER', 'MUSEUM', 'BANK', 'HOTEL', 'CINEMA', 'ATM'];       // (cells 24 to 31: the four places you can walk into, then the bank, hotel, cinema and cash machine)
 const SPECIAL_SCHEMES = [{ bg: '#b0121a', fg: '#ffffff', glow: '#ffd27a' }, { bg: '#0b5a30', fg: '#ffffff', glow: '#9dffb8' }, { bg: '#0c0a10', fg: '#f4d27a', glow: '#f4d27a' }, { bg: '#2a1442', fg: '#ffe3a8', glow: '#d9a6ff' }, { bg: '#0d3b2a', fg: '#f2d27a', glow: '#f2d27a' }, { bg: '#101a3a', fg: '#f4e2a8', glow: '#f4e2a8' }, { bg: '#1a0a1c', fg: '#ff5ac8', glow: '#ff5ac8' }, { bg: '#0a3c8c', fg: '#ffffff', glow: '#9fd0ff' }];
+const EXTRA_NAMES = { 18: 'PAWN SHOP', 19: 'PHARMACY', 20: 'CASINO' };          // (cells 18 to 20: the pawn shops', pharmacies' and casinos' own signs)
 export function signAtlas() {
   const [c, g] = mk(2048, 2048);
   const schemes = [
@@ -560,7 +561,7 @@ export function signAtlas() {
   ];
   for (let n = 0; n < 32; n++) {
     const col = n % 4, row = (n / 4) | 0, x = col * 512, y = row * 256;
-    const special = n >= 24, police = n === 23, motors = n === 22, s = police ? { bg: '#0c1f4a', fg: '#ffffff', glow: '#7fb0ff' } : motors ? { bg: '#0b0c0e', fg: '#f2f4f6', glow: '#a8d8ff' } : special ? SPECIAL_SCHEMES[n - 24] : schemes[(n + row) % 4], name = police ? 'POLICE' : motors ? 'SUNSET MOTORS' : special ? SPECIAL_NAMES[n - 24] : SIGN_NAMES[n % 16];      // (cell 23: a police station's; 22: the car dealership's)
+    const special = n >= 24, police = n === 23, motors = n === 22, s = police ? { bg: '#0c1f4a', fg: '#ffffff', glow: '#7fb0ff' } : motors ? { bg: '#0b0c0e', fg: '#f2f4f6', glow: '#a8d8ff' } : special ? SPECIAL_SCHEMES[n - 24] : schemes[(n + row) % 4], name = police ? 'POLICE' : motors ? 'SUNSET MOTORS' : special ? SPECIAL_NAMES[n - 24] : EXTRA_NAMES[n] || SIGN_NAMES[n % 16];      // (cell 23: a police station's; 22: the car dealership's)
     g.fillStyle = s.bg; g.fillRect(x + 8, y + 8, 496, 240);
     g.strokeStyle = s.glow; g.lineWidth = 10; g.strokeRect(x + 24, y + 24, 464, 208);
     g.font = `900 ${name.length > 11 ? 66 : name.length > 7 ? 76 : 104}px "Barlow Condensed", "Arial Narrow", Arial, sans-serif`;

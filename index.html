@@ -107,6 +107,24 @@
   #toast { position: absolute; top: 30%; left: 50%; transform: translate(-50%, -10px); opacity: 0; transition: all .25s; font-family: 'Barlow Condensed', sans-serif; font-style: italic; font-weight: 800;
     font-size: 30px; text-shadow: 0 2px 12px rgba(0,0,0,0.7); text-align: center; white-space: nowrap; }
   #toast.show { opacity: 1; transform: translate(-50%, 0); }
+  /* The story (story.js): the objective, the subtitles, the mission's title, and the letterbox while two people talk. */
+  #obj { position: absolute; left: 50%; bottom: 128px; transform: translateX(-50%); max-width: min(86vw, 760px); padding: 8px 16px; border-radius: 10px; background: rgba(8, 10, 16, 0.58); color: #ffe9a8; text-align: center;
+    font: 700 19px/1.25 'Barlow Condensed', sans-serif; letter-spacing: 0.03em; text-shadow: 0 1px 2px #000; pointer-events: none; }
+  #story-hint { position: absolute; left: 50%; top: 58px; transform: translateX(-50%); max-width: 70vw; padding: 4px 12px; border-radius: 8px; background: rgba(8, 10, 16, 0.45); color: #ffd23f;
+    font: 700 14px/1.2 'Barlow Condensed', sans-serif; letter-spacing: 0.05em; text-align: center; pointer-events: none; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #sub { position: absolute; left: 50%; bottom: 13vh; transform: translateX(-50%); width: min(88vw, 860px); text-align: center; color: #fff; font: 600 24px/1.3 'Barlow', sans-serif; text-shadow: 0 2px 4px #000, 0 0 2px #000; z-index: 30; cursor: pointer; }
+  #sub b { display: block; font: 800 17px/1.2 'Barlow Condensed', sans-serif; letter-spacing: 0.12em; margin-bottom: 2px; }
+  #sub i { display: block; margin-top: 6px; font: 600 11px 'Barlow Condensed', sans-serif; letter-spacing: 0.1em; opacity: 0.55; font-style: normal; }
+  body::before, body::after { content: ''; position: fixed; left: 0; right: 0; height: 0; background: #000; z-index: 25; transition: height .5s ease; pointer-events: none; }
+  body::before { top: 0; } body::after { bottom: 0; }
+  body.cutscene::before, body.cutscene::after { height: 11vh; }
+  body.cutscene #dial, body.cutscene #minimap, body.cutscene #prompt, body.cutscene #wpn, body.cutscene #xhair, body.cutscene #touch, body.cutscene #cash, body.cutscene #obj, body.cutscene #story-hint, body.cutscene #nav, body.cutscene #cam-btn, body.cutscene #map-btn, body.cutscene #hp { visibility: hidden; }
+  #mtitle { position: absolute; left: 0; right: 0; top: 26%; text-align: center; opacity: 0; transition: opacity .5s; pointer-events: none; z-index: 28; }
+  #mtitle.show { opacity: 1; }
+  #mtitle .t { font: italic 900 64px/1 'Barlow Condensed', sans-serif; color: #ffd23f; letter-spacing: 0.04em; text-shadow: 0 3px 0 #3a2a00, 0 0 24px rgba(0,0,0,0.6); }
+  #mtitle.pass .t { color: #ffd23f; } #mtitle.fail .t { color: #ff5a4a; text-shadow: 0 3px 0 #3a0a00, 0 0 24px rgba(0,0,0,0.6); }
+  #mtitle .s { margin-top: 8px; font: 700 22px/1.3 'Barlow Condensed', sans-serif; color: #fff; letter-spacing: 0.06em; text-shadow: 0 2px 3px #000; padding: 0 16px; }
+  @media (max-width: 700px) { #mtitle .t { font-size: 42px; } #mtitle .s { font-size: 16px; } #sub { font-size: 18px; } #obj { font-size: 15px; bottom: 210px; } #story-hint { font-size: 12px; top: 92px; } }
   #countdown { position: absolute; top: 34%; left: 50%; transform: translate(-50%, -50%); font-family: 'Barlow Condensed', sans-serif; font-style: italic; font-weight: 900; font-size: 140px; text-shadow: 0 4px 24px rgba(0,0,0,0.6); }
   #cam-btn { position: absolute; left: max(16px, env(safe-area-inset-left)); top: max(16px, env(safe-area-inset-top)); pointer-events: auto; display: flex; align-items: center; gap: 8px;
     background: rgba(12,10,20,0.55); border: 1px solid rgba(255,255,255,0.25); border-radius: 10px; padding: 8px 14px; font-weight: 700; font-size: 14px; letter-spacing: 1px; backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); }
@@ -300,6 +318,10 @@
   <div id="race-info" class="hidden"><div id="r-time"></div><div id="r-cp"></div><div id="r-best"></div></div>
   <div id="nav" class="hidden"><div id="nav-arrow"></div><div id="nav-dist"></div></div>
   <div id="toast"></div>
+  <div id="obj" class="hidden"></div>
+  <div id="story-hint" class="hidden"></div>
+  <div id="sub" class="hidden"><b id="sub-who"></b><span id="sub-txt"></span><i>SPACE / TAP: NEXT</i></div>
+  <div id="mtitle"><div class="t"></div><div class="s"></div></div>
   <div id="fade"></div>
   <div id="cash" class="hidden">$ 0</div>
   <div id="hp" class="cbar hidden"><span>HEALTH</span><b><i></i></b></div>
@@ -405,7 +427,9 @@
 <div id="pause" class="overlay hidden">
   <div class="box">
     <h2>PAUSED</h2>
+    <div id="pause-story" class="hidden" style="margin:-4px 0 12px;font:700 15px/1.35 'Barlow Condensed',sans-serif;letter-spacing:.04em;color:#ffd23f"></div>
     <button class="mbtn" data-p="resume">RESUME</button>
+    <button class="mbtn hidden" id="p-abandon">ABANDON MISSION</button>
     <button class="mbtn" data-p="restart">RESTART</button>
     <button class="mbtn" data-p="settings">SETTINGS</button>
     <button class="mbtn" data-p="quit">QUIT TO MENU</button>

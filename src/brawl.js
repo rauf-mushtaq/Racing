@@ -262,6 +262,8 @@ export class Brawlers {
     if (info.dir) { b.dir.x = info.dir.x; b.dir.z = info.dir.z; }
     return b;
   }
+  // A fighter put down by the story (story.js): a gang's people, a boss's bodyguards. kind: bruiser | armed | enforcer; key: the person model.
+  spawn(kind, key, p) { if (!KINDS[kind]) kind = 'armed'; const b = new Brawler(this, kind, key || MALE[(Math.random() * MALE.length) | 0], { x: p.x, z: p.z, h: p.h || 0, y: p.y || 0 }); b.story = true; this.list.push(b); this.taken++; return b; }
   // Armed people near a gunshot join in (they carry a gun because they mean to use it). `peds` is the crowd.
   gunfire(peds, x, z, r = 18) {
     if (!this.enabled) return;

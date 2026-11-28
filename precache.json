@@ -211,6 +211,7 @@
   "src/ssr.js",
   "src/stop.js",
   "src/store.js",
+  "src/story.js",
   "src/structures.js",
   "src/terrain.js",
   "src/textures.js",

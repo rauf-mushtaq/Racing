@@ -229,6 +229,114 @@ export const PLANS = {
     R.spot('guard', 0, 3, 0, { armed: true, patrol: [[-6, 3], [6, 3], [6, 12], [0, 14], [-6, 12]] }); R.spot('guard', 8, 14, 0, { armed: true, patrol: [[8, 14], [8, 5], [-3, 5], [-8, 13], [0, 11]] }); R.spot('guard', -9, 9, 0, { armed: true, patrol: [[-9, 9], [-9, 15], [3, 15], [3, 9]] });
     R.spot('customer', -2, 3.5, 0); R.spot('customer', 5, 8, 0);
   },
+  // ---- 6. Pawn shop: glass counters of watches, rings and gold, guitars and a television on the walls, the broker (who keeps a pistol under the
+  // counter), and the safe in the back office where the good pieces are kept --------------------------------------------------------------------------
+  pawn(R, v, rnd) {
+    const W = 14, D = 11, H = 3.4, wood = C(0x3a2618), top = C(0x121114), gold = C(0xc9a24a);
+    R.shell(W, D, H, { floor: C(0xffffff), wall: C(0xd9cfbd), trim: C(0x6a4a20) });
+    // An L of glass counters: watches and rings under the glass, a till at the corner.
+    const cols = [0xffd34a, 0xf5f5ff, 0xffd34a, 0xff5a3a, 0xffd34a];
+    let k = 0;
+    const counter = (x, z, sx, sz) => {
+      R.slab('prop', x - sx, z - sz, x + sx, z + sz, 0, 0.92, wood, top, true); R.box('prop', x - sx + 0.05, z - sz + 0.05, x + sx - 0.05, z + sz - 0.05, 0.92, 0.95, C(0x1a1a22));
+      const gm = glassBox(R, x - sx, z - sz, x + sx, z + sz, 0.95, 1.25), stones = gemRow(R, x, z, Math.max(sx, sz) * 0.8, true, cols, k, false);
+      R.item({ id: 'pcase' + k, type: 'case', x, z, y: 1.05, r: 1.6, label: 'SMASH AND GRAB', dur: 0, value: 500 + Math.round(rnd() * 900), glass: gm, gems: stones, hp: 1, loud: true, sx, sz, h: 1.25 }); k++;
+    };
+    for (const x of [-4.2, -2.2, -0.2, 1.8]) counter(x, 4.2, 0.95, 0.42);
+    for (const z of [5.6, 7.4]) counter(3.4, z, 0.42, 0.85);
+    till(R, 3.4, 4.2, 0.95); R.item({ id: 'till', type: 'till', x: 3.4, z: 3.4, y: 1.0, r: 1.8, label: 'EMPTY THE TILL', dur: 2.4, value: 700 + Math.round(rnd() * 900), staff: true });
+    // Walls of things people sold: guitars, a television, tools, a rack of bikes.
+    for (let q = 0; q < 6; q++) { const x = -6.2 + q * 1.0; R.box('prop', x - 0.18, D - 0.18, x + 0.18, D - 0.1, 1.2, 2.3, C([0xa23a1a, 0x1a1a1a, 0xe2c08a, 0x2a4aa2][q % 4])); R.box('prop', x - 0.03, D - 0.16, x + 0.03, D - 0.1, 2.3, 2.9, C(0x2a1a10)); }
+    R.box('prop', 1.2, D - 0.2, 3.4, D - 0.1, 1.4, 2.6, C(0x0b0c0e)); R.box('emit', 1.3, D - 0.22, 3.3, D - 0.2, 1.5, 2.5, C(0x6fa8ff).multiplyScalar(1.4));
+    for (let q = 0; q < 4; q++) { const y = 0.9 + q * 0.48; R.box('metal', -W / 2 + 0.05, 1.2, -W / 2 + 0.5, 5.2, y, y + 0.04, C(0x8a9096)); for (let z = 1.3; z < 5; z += 0.45) if (rnd() > 0.25) R.box('prop', -W / 2 + 0.1, z, -W / 2 + 0.42, z + 0.3, y + 0.04, y + 0.2 + rnd() * 0.18, C([0xd2a23a, 0x2a2a2e, 0xb83a2a, 0x3a5aa2][(rnd() * 4) | 0])); }        // (shelves of tools and radios)
+    gondola(R, -6.4, 6.2, -5.8, 9.6, rnd, 1.7);
+    // The back office behind a wall with a door, and in it the broker's safe.
+    R.box('wall', 4.4, 8.4, 4.6, D, 0, H, C(0xc9bfae), true); R.box('wall', 4.6, 8.4, 5.6, 8.6, 0, H, C(0xc9bfae), true); R.box('wall', 5.6, 8.4, 6.6, 8.6, 2.2, H, C(0xc9bfae));
+    R.box('metal', 5.6, 9.9, 6.8, 10.9, 0, 1.2, C(0x2b2e33), true); R.box('metal', 5.9, 9.86, 6.5, 9.9, 0.5, 0.9, gold);
+    R.item({ id: 'safe', type: 'safe', x: 6.2, z: 9.4, y: 0.6, r: 1.5, label: 'CRACK THE SAFE', dur: 7, value: 3500 + Math.round(rnd() * 3000), loud: false, obj: null });
+    ceilLights(R, [-4, 0, 4], [2.5, 6], 1.6, 0.3, 2.8); R.light(-3, 3.0, 3.5, 1.0); R.light(3, 3.0, 5.5, 1.0); R.light(-3, 3.0, 8.5, 0.8); R.light(6, 3.0, 9.6, 0.5);
+    R.cams.push({ x: R.ox - W / 2 + 0.5, y: R.oy + H - 0.3, z: R.oz + 0.5, yaw: 0.7, sweep: 0.6, range: 14, fov: 0.6 });
+    // The broker behind the counter (armed), a nephew stacking shelves, and someone selling a ring.
+    R.spot('owner', 0.6, 5.4, Math.PI, { armed: true }); R.spot('clerk', -5, 8.6, -Math.PI / 2); R.spot('customer', -1.4, 3.2, 0);
+  },
+  // ---- 7. Pharmacy: bright aisles, the dispensary at the back behind a counter, and its locked drug safe (worth far more than the till) ---------------------
+  pharmacy(R, v, rnd) {
+    const W = 16, D = 13, H = 3.4, green = C(0x1f8a4c);
+    R.shell(W, D, H, { floor: C(0xffffff), wall: C(0xf2f4f2), trim: green });
+    for (const x of [-6, -3.6, -1.2]) gondola(R, x, 2.6, x + 0.6, 8.4, rnd, 1.6);
+    fridge(R, -7.6, -3.4, D - 0.75, 0.7, rnd);
+    R.slab('prop', 1.6, 2.0, 6.6, 2.9, 0, 1.05, C(0xe8ece8), C(0x2a2e32), true);                                             // the front counter
+    till(R, 4.2, 2.45, 1.05); R.item({ id: 'till', type: 'till', x: 4.2, z: 1.5, y: 1.0, r: 1.8, label: 'EMPTY THE TILL', dur: 2.4, value: 800 + Math.round(rnd() * 900), staff: true });
+    // The dispensary: a raised counter with glass over it, shelves of boxes behind, and the safe.
+    R.slab('prop', 0.8, 8.2, 7.6, 9.0, 0, 1.15, C(0xf2f4f2), C(0x2a2e32), true); glassBox(R, 0.8, 8.5, 7.6, 8.6, 1.15, 2.2);
+    R.box('prop', 0.8, 8.0, 7.6, 8.2, 2.2, 2.6, green); R.box('emit', 3.2, 7.98, 5.2, 8.0, 2.28, 2.52, C(0x9dffb8).multiplyScalar(1.6));
+    for (let r = 0; r < 5; r++) for (let x = 1.0; x < 7.4; x += 0.22) if (rnd() > 0.1) R.box('prop', x, D - 0.35, x + 0.18, D - 0.15, 0.3 + r * 0.42, 0.42 + r * 0.42 + rnd() * 0.06, C([0xf0f0ec, 0x3a78d2, 0xd23a3a, 0x3aa860, 0xf0d050][(rnd() * 5) | 0]));
+    R.box('metal', 6.6, 10.8, 7.7, 11.9, 0, 1.4, C(0x3a3e44), true); R.box('emit', 6.9, 10.76, 7.4, 10.8, 0.9, 1.0, C(0xff3a2a).multiplyScalar(2));
+    R.item({ id: 'safe', type: 'safe', x: 7.0, z: 10.2, y: 0.7, r: 1.6, label: 'OPEN THE DRUG SAFE', dur: 8, value: 5000 + Math.round(rnd() * 4000), loud: false, obj: null });
+    R.box('wall', 0.6, 8.2, 0.8, D, 0, 1.15, C(0xe0e4e0), true);                                                               // (the end of the dispensary counter; the way behind is round it)
+    ceilLights(R, [-5, -1.5, 2, 5.5], [2.4, 5.4, 8.6, 11.4], 1.8, 0.3, 3.4); R.light(-4, 3.0, 4, 1.1); R.light(4, 3.0, 4, 1.1); R.light(-4, 3.0, 10, 1.0); R.light(4, 3.0, 10.5, 1.0);
+    for (const [x, z, yaw] of [[-W / 2 + 0.5, 0.5, 0.7], [W / 2 - 0.5, D - 0.5, -2.4]]) R.cams.push({ x: R.ox + x, y: R.oy + H - 0.3, z: R.oz + z, yaw, sweep: 0.7, range: 16, fov: 0.6 });
+    // The pharmacist at the dispensary, a cashier, a security guard by the door, two customers.
+    R.spot('clerk', 4.2, 3.6, Math.PI); R.spot('teller', 4.6, 10.2, Math.PI);
+    R.spot('guard', -2.2, 1.2, 0.4, { armed: true, post: true });
+    R.spot('customer', -4.8, 5.0, 0, { aisle: true }); R.spot('customer', -2.4, 7.0, 0, { aisle: true });
+  },
+  // ---- 8. Casino: a gaming floor (rows of lit slot machines, card tables with the chips on them), the cashier's cage, and the count room behind it with its
+  // vault. The pit boss carries the key card; the guards are many and they shoot. ---------------------------------------------------------------------------
+  casino(R, v, rnd) {
+    const W = 50, D = 42, H = 8, red = C(0x6a0d18), gold = C(0xc9a24a), felt = C(0x0e5a34), steel = C(0x6e7378);
+    R.shell(W, D, H, { floor: C(0xffffff), floorS: 3, wall: C(0x2a0e14), trim: gold, ceil: C(0x1a0a0e) });
+    rug(R, -20, 3, 20, 26, C(0x4a0c1a));
+    // Slot machines: four rows down each side, their screens glowing.
+    const slotCols = [0xff3a6a, 0x3aa8ff, 0xffd34a, 0x6aff8a];
+    for (const s of [-1, 1]) for (let r = 0; r < 4; r++) for (let q = 0; q < 7; q++) {
+      const x = s * (14 + r * 2.4), z = 4 + q * 2.6;
+      R.box('prop', x - 0.4, z - 0.35, x + 0.4, z + 0.35, 0, 1.7, C(0x1a1a20), q === 0 || q === 6); R.box('emit', x - 0.3, z - 0.37, x + 0.3, z - 0.35, 0.9, 1.5, C(slotCols[(r + q) % 4]).multiplyScalar(1.8));
+      R.box('emit', x - 0.38, z - 0.36, x + 0.38, z + 0.36, 1.7, 1.78, C(0xffe0a0).multiplyScalar(1.6));
+    }
+    // Card tables down the middle: green felt, a dealer's tray of chips (taken like a till, once the dealer has their hands up).
+    let t = 0;
+    for (const z of [6, 12, 18]) for (const x of [-6, 0, 6]) {
+      R.slab('prop', x - 1.4, z - 0.8, x + 1.4, z + 0.8, 0, 0.8, C(0x3a1a10), felt, true);
+      for (let c = 0; c < 6; c++) R.drum('prop', x - 0.9 + c * 0.36, z + 0.55, 0.06, 0.8, 0.83 + (c % 3) * 0.02, C([0xd23a3a, 0x2a5ad2, 0xf0f0ec][c % 3]), false, 10);
+      R.item({ id: 'chips' + t, type: 'till', x, z: z - 0.4, y: 1.0, r: 1.7, label: 'GRAB THE CHIPS', dur: 1.6, value: 1800 + Math.round(rnd() * 2400), staff: true });
+      if (t % 3 !== 1) R.spot('clerk', x, z + 1.25, Math.PI);
+      t++;
+    }
+    // The bar, front right.
+    R.slab('prop', 6, 26, 14, 27, 0, 1.1, C(0x2a1408), C(0x101014), true); R.box('emit', 6, 27.9, 14, 28, 1.4, 2.6, C(0xffb060).multiplyScalar(1.3));
+    // The cashier's cage across the back: armoured glass over a counter, three windows; the count room and its vault behind it.
+    R.slab('prop', -14, 29, 4, 30, 0, 1.1, C(0x2a1408), C(0x14141a), true); glassBox(R, -14, 29.4, 4, 29.6, 1.1, 2.8); R.box('prop', -14, 29.3, 4, 29.7, 2.8, 3.1, gold);
+    for (const x of [-10, -5, 0]) { till(R, x, 29.6, 1.1); R.item({ id: 'cage' + x, type: 'drawer', x, z: 30.6, y: 1.0, r: 1.6, label: 'EMPTY THE CAGE', dur: 2.2, value: 5000 + Math.round(rnd() * 4000), staff: true }); R.spot('teller', x, 31.0, Math.PI); }
+    R.box('wall', -W / 2, 33, -2, 33.5, 0, H, steel, true); R.box('wall', 2, 33, W / 2, 33.5, 0, H, steel, true); R.box('wall', -2, 33, 2, 33.5, 3.0, H, steel);
+    R.box('wall', -14.2, 29, -14, 33, 0, H, C(0x2a0e14), true); R.box('wall', 4, 29, 4.2, 33, 0, H, C(0x2a0e14), true);
+    // The vault: a round steel door into the strong room at the very back, cash and gold on pallets inside.
+    const doorMat = new THREE.MeshStandardMaterial({ color: 0x9aa2aa, metalness: 0.95, roughness: 0.3, envMapIntensity: 1.4 }), wheelMat = new THREE.MeshStandardMaterial({ color: 0xc9a24a, metalness: 0.9, roughness: 0.3 });
+    const front = 36.5, cx = 0;
+    R.box('wall', -W / 2, front, cx - 1.1, front + 0.6, 0, H, steel, true); R.box('wall', cx + 1.1, front, W / 2, front + 0.6, 0, H, steel, true); R.box('wall', cx - 1.1, front, cx + 1.1, front + 0.6, 2.6, H, steel);
+    const door = new THREE.Group(), dz = front - 0.15; door.position.set(R.ox + cx, R.oy + 1.3, R.oz + dz);
+    { const disc = new THREE.Mesh(new THREE.CylinderGeometry(1.15, 1.15, 0.35, 28).rotateX(Math.PI / 2), doorMat); disc.castShadow = true; door.add(disc); const wheel = new THREE.Mesh(new THREE.TorusGeometry(0.42, 0.05, 8, 20), wheelMat); wheel.position.z = -0.22; door.add(wheel); for (let q = 0; q < 3; q++) { const sp = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.05, 0.05), wheelMat); sp.rotation.z = q * Math.PI / 3; sp.position.z = -0.22; door.add(sp); } }
+    R.loose.push(door);
+    const box = { x0: R.ox + cx - 1.1, x1: R.ox + cx + 1.1, z0: R.oz + dz - 0.2, z1: R.oz + front + 0.6, y0: R.oy, y1: R.oy + 2.6 }; R.boxes.push(box);
+    R.box('emit', cx - 1.3, front - 0.05, cx + 1.3, front, 2.75, 2.9, C(0xff3a2a).multiplyScalar(1.4));
+    R.item({ id: 'vault0', type: 'vault', vid: 0, x: cx, z: front - 1.6, y: 1.3, r: 2.2, label: 'DRILL THE VAULT', dur: 26, value: 0, loud: true, obj: door, box, door: { x: R.ox + cx, y: R.oy + 1.3, z: R.oz + dz, out: 1 }, needs: 'keycard' });
+    R.box('metal', -8, front + 0.6, 8, D - 0.1, 0, 0.02, C(0x5a5e64)); R.box('emit', -2, 39, 2, 40, H - 0.02, H, C(0xf4f8ff).multiplyScalar(2.2));
+    for (let q = 0; q < 5; q++) {
+      const x = -6 + q * 3, g = q % 2 === 1;
+      R.slab('prop', x - 0.4, 39.6, x + 0.4, 40.2, 0, 0.3, C(0x484c52), C(0x33363a), true);
+      R.item({ id: 'stack0_' + q, type: 'stack', vault: 0, x, z: 38.8, y: 0.7, r: 1.3, label: g ? 'TAKE THE GOLD' : 'TAKE THE CASH', dur: 1.2, value: 9000 + Math.round(rnd() * 7000), obj: pile(R, x, 0.3, 39.9, g), locked: true });
+    }
+    // Light: chandeliers over the tables, a warm glow over the slots.
+    for (const z of [6, 12, 18]) for (const x of [-6, 0, 6]) pendant(R, x, z, H - 2.6, 0.8, C(0xfff2dc).multiplyScalar(2.6), H);
+    for (const z of [8, 16, 24]) R.panel(0, z, 46, 0.12, H, C(0xffe8c8), 3.2);
+    R.light(-16, H - 0.6, 10, 1.4); R.light(16, H - 0.6, 10, 1.4); R.light(0, H - 0.6, 12, 1.4); R.light(-6, H - 0.6, 30, 1.1); R.light(0, H - 0.6, 39, 1.0);
+    for (const [x, z, yaw] of [[-W / 2 + 0.6, 0.7, 0.7], [W / 2 - 0.6, 0.7, -0.7], [0, 28.6, Math.PI], [-W / 2 + 0.6, 26, 2.2], [W / 2 - 0.6, 26, -2.2]]) R.cams.push({ x: R.ox + x, y: R.oy + H - 0.4, z: R.oz + z, yaw, sweep: 0.8, range: 26, fov: 0.6 });
+    // The pit boss (with the key card), the guards, and the gamblers.
+    R.spot('manager', -12, 31.2, Math.PI, { key: true });
+    R.spot('guard', -3.4, 2.2, Math.PI, { armed: true, post: true }); R.spot('guard', 3.4, 2.2, Math.PI, { armed: true, post: true }); R.spot('guard', 0, 34.8, Math.PI, { armed: true, post: true });
+    R.spot('guard', 0, 22, 0, { armed: true, patrol: [[-10, 22], [10, 22], [10, 3], [-10, 3]] }); R.spot('guard', -18, 24, 0, { armed: true, patrol: [[-18, 24], [-18, 3]] });
+    for (const [x, z] of [[-6, 4.6], [0, 10.6], [6, 16.6], [-14, 8], [15.2, 12], [9, 25.2], [-1, 15.2]]) R.spot('customer', x, z, 0);
+  },
 };
 // The gym's equipment (see PLANS.gym below).
 const bagMat = c => new THREE.MeshStandardMaterial({ color: c, roughness: 0.62, metalness: 0.0, envMapIntensity: 0.8 });

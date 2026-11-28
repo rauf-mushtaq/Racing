@@ -161,6 +161,15 @@ export class HUD {
       c.fillStyle = '#ff3d9a'; c.strokeStyle = '#fff'; c.lineWidth = 2;
       c.beginPath(); c.moveTo(cx + px, cy + py - 9); c.lineTo(cx + px + 7, cy + py); c.lineTo(cx + px, cy + py + 9); c.lineTo(cx + px - 7, cy + py); c.closePath(); c.fill(); c.stroke();
     }
+    // The story's markers (story.js): the missions waiting, a letter in a circle (on the rim when off the map), and the objective as a yellow diamond.
+    if (this.marks) for (const m of this.marks) {
+      const dx = (m.x - car.x) * scale, dz = (m.z - car.z) * scale, th = car.h + Math.PI;
+      let px = dx * Math.cos(th) - dz * Math.sin(th), py = dx * Math.sin(th) + dz * Math.cos(th); const lim = W / 2 - 14, dd = Math.hypot(px, py);
+      if (dd > lim) { if (!m.obj && dd > lim * 4) continue; px *= lim / dd; py *= lim / dd; }
+      if (m.obj) { if (waypoint && waypoint.x === m.x && waypoint.z === m.z) continue; c.fillStyle = '#ffd23f'; c.strokeStyle = '#3a2a00'; c.lineWidth = 2; c.beginPath(); c.moveTo(cx + px, cy + py - 9); c.lineTo(cx + px + 7, cy + py); c.lineTo(cx + px, cy + py + 9); c.lineTo(cx + px - 7, cy + py); c.closePath(); c.fill(); c.stroke(); continue; }
+      c.fillStyle = m.col; c.strokeStyle = '#fff'; c.lineWidth = 2; c.beginPath(); c.arc(cx + px, cy + py, 8.5, 0, 7); c.fill(); c.stroke();
+      c.fillStyle = '#111'; c.font = '800 11px Barlow, sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText(m.g, cx + px, cy + py + 0.5);
+    }
     // Player arrow.
     c.fillStyle = '#ff7a2a'; c.strokeStyle = '#fff'; c.lineWidth = 2;
     c.beginPath(); c.moveTo(cx, cy - 11); c.lineTo(cx + 7, cy + 8); c.lineTo(cx, cy + 4); c.lineTo(cx - 7, cy + 8); c.closePath(); c.fill(); c.stroke();
