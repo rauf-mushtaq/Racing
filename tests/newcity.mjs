@@ -68,6 +68,16 @@ try {
   });
   check('traffic in the new city: cars on its streets, keeping to the roads (round the roundabouts, from street to street) and going somewhere', t0.n > 30 && t0.onRoad > 0.97 && t0.moved > t0.n * 0.6, JSON.stringify(t0));
 
+  const w0 = await P.evaluate(async () => {
+    const g = window.__game, net = await import('./src/roadnet.js'), Pd = g.peds; Pd.setCount(40);
+    for (let k = 0; k < 300; k++) g.tick(1 / 30);
+    let on = 0, all = 0, walking = 0; const p0 = Pd.list.map(p => [p.x, p.z]);
+    for (let k = 0; k < 150; k++) g.tick(1 / 30);
+    Pd.list.forEach((p, i) => { if (p.state === 'away' || p.x > 1e4) return; all++; const f = net.roadSdf(p.x, p.z); if (f > 0.3 && f < 6) on++; if (Math.hypot(p.x - p0[i][0], p.z - p0[i][1]) > 2) walking++; });
+    return { all, onPavement: +(on / Math.max(1, all)).toFixed(2), walking };
+  });
+  check('people on the new pavements: out of the road, walking along them', w0.all > 20 && w0.onPavement > 0.9 && w0.walking > w0.all * 0.5, JSON.stringify(w0));
+
   console.log('streaming');
   const s0 = await P.evaluate(async () => {
     const g = window.__game, t0 = performance.now(); g.city.loadNow(-900, -1500, 1); const ms = performance.now() - t0; return { ms: Math.round(ms), per: Math.round(ms / 9) };

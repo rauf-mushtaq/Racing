@@ -6,6 +6,7 @@ import { blobTex } from './textures.js';
 import { bodyParts, buildRig, animate, SKINS, HAIRS } from './person.js';
 import { figureMaterials } from './figure.js';
 import { N, SP, blockRect } from './city.js';
+import { NET, EDGES as NE, NODES as NN, nearestRoad } from './roadnet.js';
 import { groundAt } from './world.js';
 import { inWater } from './rivercourse.js';
 import { carCircles } from './collide.js';
@@ -37,6 +38,15 @@ function ringOf(i, j, d) {
   const b = blockRect(i, j), X0 = b.x0 + d, X1 = b.x1 - d, Z0 = b.z0 + d, Z1 = b.z1 - d, c = 2.2;
   const pts = [[X0 + c, Z0], [X1 - c, Z0], [X1, Z0 + c], [X1, Z1 - c], [X1 - c, Z1], [X0 + c, Z1], [X0, Z1 - c], [X0, Z0 + c]];
   const cum = [0]; for (let k = 1; k <= pts.length; k++) { const a = pts[k - 1], q = pts[k % pts.length]; cum.push(cum[k - 1] + Math.hypot(q[0] - a[0], q[1] - a[1])); }
+  r = { pts, cum, L: cum[pts.length] }; rings.set(key, r); return r;
+}
+// The new city (roadnet.js): a walk along one side of a street's pavement, `d` from the kerb, to the corner and back a little further from the kerb.
+function netRing(e, side, d) {
+  const key = 'n' + e.id + ',' + side + ',' + d; let r = rings.get(key); if (r) return r;
+  const A = NN[e.a], B = NN[e.b], out = [], back = [];
+  for (let i = 0; i < e.n; i++) { if (Math.hypot(e.x[i] - A.x, e.z[i] - A.z) < A.r + 6 || Math.hypot(e.x[i] - B.x, e.z[i] - B.z) < B.r + 6) continue; const nx = -e.tz[i] * side, nz = e.tx[i] * side; out.push([e.x[i] + nx * (e.hw + d), e.z[i] + nz * (e.hw + d)]); back.push([e.x[i] + nx * (e.hw + d + 1.1), e.z[i] + nz * (e.hw + d + 1.1)]); }
+  if (out.length < 2) { r = null; rings.set(key, r); return r; }
+  const pts = [...out, ...back.reverse()], cum = [0]; for (let k = 1; k <= pts.length; k++) { const a = pts[k - 1], q = pts[k % pts.length]; cum.push(cum[k - 1] + Math.hypot(q[0] - a[0], q[1] - a[1])); }
   r = { pts, cum, L: cum[pts.length] }; rings.set(key, r); return r;
 }
 function ringAt(r, s) {
@@ -174,7 +184,10 @@ export class Peds {
     const rnd = () => this.rnd();
     for (let tries = 0; tries < 14; tries++) {
       const fi = Math.floor(focus.x / SP), fj = Math.floor(focus.z / SP), i = clamp(fi + Math.floor(rnd() * 5) - 2, -N, N - 1), j = clamp(fj + Math.floor(rnd() * 5) - 2, -N, N - 1);
-      const d = OFFSETS[(rnd() * OFFSETS.length) | 0], ring = ringOf(i, j, d), s = rnd() * ring.L, [x, z, tx, tz] = ringAt(ring, s);
+      const d = OFFSETS[(rnd() * OFFSETS.length) | 0]; let ring;
+      if (NET.on) { const r0 = nearestRoad(focus.x + (rnd() - 0.5) * 280, focus.z + (rnd() - 0.5) * 280); if (!r0) continue; ring = netRing(r0.e, rnd() < 0.5 ? 1 : -1, Math.min(d, 2.4)); if (!ring) continue; }
+      else ring = ringOf(i, j, d);
+      const s = rnd() * ring.L, [x, z, tx, tz] = ringAt(ring, s);
       const dist = Math.hypot(x - focus.x, z - focus.z); if (dist < (initial ? 12 : 55) || dist > 150) continue;
       if (!initial && camera) { const dx = x - camera.position.x, dz = z - camera.position.z; const f = camera.getWorldDirection(this.tmpV || (this.tmpV = new THREE.Vector3())); if ((dx * f.x + dz * f.z) / (Math.hypot(dx, dz) || 1) > 0.6 && dist < 110) continue; }
       Object.assign(p, { dead: false, rag: false, cowering: false, i, j, d, s, dir: rnd() < 0.5 ? 1 : -1, x, z, h: Math.atan2(tx, tz), state: 'walk', idleT: 0, panic: 0, downT: 0, vx: 0, vz: 0, vy: 0, y: groundAt(x, z).y, phase: rnd() * 6.28, speedBase: 1.0 + rnd() * 0.55, speed: 0, t: rnd() * 20, look: 0, hit: false, lie: 0, ring });
@@ -283,6 +296,7 @@ export class Peds {
   }
   // After being knocked down, rejoin the nearest pavement loop.
   relink(p) {
+    if (NET.on) { const r0 = nearestRoad(p.x, p.z), ring = r0 && netRing(r0.e, r0.side, OFFSETS[1]); if (ring) { let best = 0, bd = 1e9; for (let s = 0; s < ring.L; s += 3) { const [x, z] = ringAt(ring, s); const dd = (x - p.x) ** 2 + (z - p.z) ** 2; if (dd < bd) { bd = dd; best = s; } } p.ring = ring; p.s = best; p.y = groundAt(p.x, p.z).y; return; } }
     const i = clamp(Math.floor(p.x / SP), -N, N - 1), j = clamp(Math.floor(p.z / SP), -N, N - 1), d = OFFSETS[1], ring = ringOf(i, j, d);
     let best = 0, bd = 1e9; for (let s = 0; s < ring.L; s += 3) { const [x, z] = ringAt(ring, s); const dd = (x - p.x) ** 2 + (z - p.z) ** 2; if (dd < bd) { bd = dd; best = s; } }
     p.i = i; p.j = j; p.d = d; p.ring = ring; p.s = best; p.y = groundAt(p.x, p.z).y;
