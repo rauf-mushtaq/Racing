@@ -56,6 +56,18 @@ try {
   });
   check('over the river a road is on its bridge (the ground there is the deck, not the water)', b0.river && Math.abs(b0.y) < 0.2 && !b0.water && !b0.inWater, JSON.stringify(b0));
 
+  console.log('traffic');
+  const t0 = await P.evaluate(async () => {
+    const g = window.__game, net = await import('./src/roadnet.js'); g.car.reset(g.car.x, g.car.z, g.car.h);
+    if (!g.game.onFoot) { g.car.vx = 0; }
+    const T = g.traffic; T.setDensity('normal', g.car); for (const c of T.cars) T.spawn(c, g.car, 30, 450, true);
+    let on = 0, all = 0, moved = 0; const p0 = T.cars.map(c => [c.x, c.z]);
+    for (let k = 0; k < 600; k++) { g.tick(1 / 30); if (k % 30 === 29) for (const c of T.cars) { if (c.mode !== 'drive' || c.x > 1e4) continue; all++; if (net.roadSdf(c.x, c.z) < 0.5) on++; } }
+    T.cars.forEach((c, i) => { if (Math.hypot(c.x - p0[i][0], c.z - p0[i][1]) > 30) moved++; });
+    return { n: T.cars.length, onRoad: +(on / Math.max(1, all)).toFixed(3), moved };
+  });
+  check('traffic in the new city: cars on its streets, keeping to the roads (round the roundabouts, from street to street) and going somewhere', t0.n > 30 && t0.onRoad > 0.97 && t0.moved > t0.n * 0.6, JSON.stringify(t0));
+
   console.log('streaming');
   const s0 = await P.evaluate(async () => {
     const g = window.__game, t0 = performance.now(); g.city.loadNow(-900, -1500, 1); const ms = performance.now() - t0; return { ms: Math.round(ms), per: Math.round(ms / 9) };

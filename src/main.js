@@ -234,7 +234,7 @@ const CPU_LADDER = [
 let guardCrowd = 1, guardTraffic = true;
 const guard = new PerfGuard(GPU_LADDER.length, CPU_LADDER.length);
 const crowdCount = () => (NET.on ? 0 : Math.round(Q.peds * (settings.crowd ?? 1) * guardCrowd));
-const trafficLevel = (l = settings.traffic) => (NET.on ? 'off' : !guardTraffic && l !== 'off' ? 'light' : l);
+const trafficLevel = (l = settings.traffic) => (!guardTraffic && l !== 'off' ? 'light' : l);
 // Every step is down and the device is still too slow: if the quality was left on Auto, the next start is one tier lighter.
 function saveLighterTier() {
   const order = ['ultra', 'high', 'medium', 'low'], i = order.indexOf(Q.name);

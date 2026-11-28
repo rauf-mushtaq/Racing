@@ -8,6 +8,7 @@ import { N, SP, hw, isBlvd, laneCount, laneOffset, EDGE } from './city.js';
 import { ROADS, groundAt } from './world.js';
 import { isRound, RB } from './junctions.js';
 import { AVENUES } from './avenues.js';
+import { NET, EDGES as NE, NODES as NN } from './roadnet.js';
 import { trafficModels } from './carModel.js';
 import { CarSet } from './fleet.js';
 import { carShadowTex } from './textures.js';
@@ -179,8 +180,47 @@ export class Traffic {
     c.speed = 13; c.vmax = (12.5 + this.rnd() * 4) * (c.type >= 4 ? 0.8 : 1); c.h = undefined; this.place(c);
     return true;
   }
+  // ---- The new city (roadnet.js): cars drive a lane of one street after another, round the roundabouts, slowing to give way out of a side street --------
+  spawnNet(c, player, minD, maxD, initial) {
+    const cands = [];
+    for (const e of NE) for (let i = 2; i < e.n - 2; i += 5) { const d = Math.hypot(e.x[i] - player.x, e.z[i] - player.z); if (d > minD && d < maxD) cands.push([e, i]); }
+    if (!cands.length) { c.mode = 'drive'; c.net = true; c.pts = [{ x: 1e5, z: 1e5 }, { x: 1e5, z: 1e5 + 50 }]; c.cum = [0, 50]; c.total = 50; c.straightLen = 50; c.s = 0; c.speed = 0; c.vmax = 0; c.h = undefined; this.place(c); return; }
+    for (let tries = 0; tries < 12; tries++) {
+      const [e, i] = cands[(this.rnd() * cands.length) | 0], dir = this.rnd() < 0.5 ? 1 : -1;
+      c.lane = e.lanes > 1 && this.rnd() < 0.5 ? 1 : 0; this.netPath(c, e, dir, e.s[i]); c.s = 0; c.h = undefined; this.place(c);
+      if (this.cars.some(o => o !== c && o.pts && Math.hypot(o.x - c.x, o.z - c.z) < 12)) continue;
+      if (!initial) { const f = [Math.sin(player.h), Math.cos(player.h)]; if ((c.x - player.x) * f[0] + (c.z - player.z) * f[1] < 40 && Math.hypot(c.x - player.x, c.z - player.z) < 260) continue; }
+      break;
+    }
+    c.settled = null; c.mode = 'drive'; c.wait = 0; c.knockT = 0; c.speed = c.vmax * 0.6;
+  }
+  // The path from distance s0 along edge e (travelled in direction dir) to its far end, and on through the next junction into the street chosen there.
+  netPath(c, e, dir, s0) {
+    const pts = [], lanePt = (E, i, d, lane) => { const off = E.median + (E.hw - E.median) * (E.lanes > 1 ? (lane ? 0.74 : 0.3) : 0.5), tx = E.tx[i] * d, tz = E.tz[i] * d; return { x: E.x[i] - tz * off, z: E.z[i] + tx * off }; };
+    const endN = NN[dir > 0 ? e.b : e.a], startN = NN[dir > 0 ? e.a : e.b];
+    const idx = []; for (let i = 0; i < e.n; i++) idx.push(dir > 0 ? i : e.n - 1 - i);
+    for (const i of idx) { const s = dir > 0 ? e.s[i] : e.length - e.s[i]; if (s < (dir > 0 ? s0 : e.length - s0)) continue; if (Math.hypot(e.x[i] - endN.x, e.z[i] - endN.z) < endN.r * 0.85 || Math.hypot(e.x[i] - startN.x, e.z[i] - startN.z) < startN.r * 0.85) continue; pts.push(lanePt(e, i, dir, c.lane)); }
+    if (pts.length < 2) pts.push(lanePt(e, dir > 0 ? e.n - 1 : 0, dir, c.lane));
+    if (pts.length < 2) pts.unshift(lanePt(e, dir > 0 ? 0 : e.n - 1, dir, c.lane));
+    // Which street next: any but the one it came along (a U-turn only at a dead end).
+    const opts = endN.edges.map(id => NE[id]).filter(E => E !== e); const nx = opts.length ? opts[(this.rnd() * opts.length) | 0] : e, ndir = nx.a === endN.id ? 1 : -1;
+    const nl = nx.lanes > 1 ? c.lane : 0;
+    if (endN.kind === 'round') {                                                   // round the island, keeping it on the left
+      const R = endN.island + 3.2, a0 = Math.atan2(pts[pts.length - 1].z - endN.z, pts[pts.length - 1].x - endN.x);
+      const k0 = ndir > 0 ? 0 : nx.n - 1, ex = nx.x[ndir > 0 ? Math.min(nx.n - 1, 4) : Math.max(0, nx.n - 5)], ez = nx.z[ndir > 0 ? Math.min(nx.n - 1, 4) : Math.max(0, nx.n - 5)]; void k0;
+      let a1 = Math.atan2(ez - endN.z, ex - endN.x), sweep = a0 - a1; while (sweep <= 0.2) sweep += Math.PI * 2;
+      const n = Math.max(2, Math.ceil(sweep / 0.25)); for (let k = 0; k <= n; k++) { const a = a0 - sweep * k / n; pts.push({ x: endN.x + Math.cos(a) * R, z: endN.z + Math.sin(a) * R }); }
+    }
+    c.tailE = nx; c.tailDir = ndir; c.tailLane = nl; c.endNode = endN;
+    // How fast here: the arterials faster, a street slower; slow for a roundabout, and out of a side street onto a bigger road.
+    c.vmax = (e.hw > 8 ? 17.5 : e.cls === 'lane' ? 9 : 12.5) * (0.85 + this.rnd() * 0.3) * (c.type >= 4 ? 0.85 : 1);
+    c.giveWay = endN.kind === 'round' || (endN.kind !== 'bend' && endN.edges.some(id => NE[id].hw > e.hw + 1)) || endN.kind === 'end';
+    const cum = [0]; for (let q = 1; q < pts.length; q++) cum.push(cum[q - 1] + Math.hypot(pts[q].x - pts[q - 1].x, pts[q].z - pts[q - 1].z));
+    Object.assign(c, { net: true, hwy: false, ave: false, axis: null, round: false, pts, cum, total: cum[cum.length - 1], straightLen: cum[cum.length - 1], turning: false, blvd: e.hw > 8, netE: e, netDir: dir });
+  }
   spawn(c, player, minD, maxD, initial = false) {
     c.lift = 0; c.vy = 0; c.airRoll = 0; c.rollRate = 0;                                              // (a wreck thrown into the air comes back down as a new car)
+    if (NET.on && Math.abs(player.x) < EDGE + 150 && Math.abs(player.z) < EDGE + 150) { if (c.hwy) { c.hwy = false; c.type = this.pickType(); c.len = this.models[c.type].len; c.mass = this.models[c.type].mass; c.rad = this.models[c.type].rad; } c.hp = c.maxHp = this.hpOf(c); c.burn = 0; return this.spawnNet(c, player, minD, maxD, initial); }
     if (Math.abs(player.x) > EDGE + 150 || Math.abs(player.z) > EDGE + 150) return this.spawnHwy(c, player, minD, maxD, initial);
     c.ave = false;
     if (c.hwy) { c.hwy = false; c.type = this.pickType(); c.len = this.models[c.type].len; c.mass = this.models[c.type].mass; c.rad = this.models[c.type].rad; c.h = undefined; }
@@ -290,6 +330,7 @@ export class Traffic {
       let target = c.vmax;
       const toTurn = c.straightLen - c.s;
       if (c.turning) target = Math.min(target, toTurn > 0 ? 7 + toTurn * 0.45 : 7);
+      if (c.net && c.giveWay) target = Math.min(target, 5.5 + Math.max(0, c.total - c.s) * 0.35);          // (the new city: easing up for a roundabout, or to come out of a side street)
       // Follow whoever is ahead in the lane, the player included.
       const look = (ox, oz, gap) => {
         const dx = ox - c.x, dz = oz - c.z, df = dx * f[0] + dz * f[1], dl = dx * r[0] + dz * r[1];
@@ -298,7 +339,7 @@ export class Traffic {
       look(player.x, player.z, 7.5);
       if (this.extra) for (const e of this.extra) look(e.x, e.z, 7.5);          // your parked car, when you are on foot
       // Wait at the junction for cars already crossing it.
-      const approaching = toTurn > 0 && toTurn < 11;
+      const approaching = !c.net && toTurn > 0 && toTurn < 11;
       let blocked = false;
       for (const o of this.cars) {
         if (o === c) continue;
@@ -318,6 +359,7 @@ export class Traffic {
       c.s += c.speed * dt;
       if (c.s >= c.total) {
         if (c.hwy || c.ave) { this.spawn(c, player, 150, 480); continue; }
+        if (c.net) { const over = c.s - c.total; c.lane = c.tailLane; this.netPath(c, c.tailE, c.tailDir, c.tailDir > 0 ? 0 : c.tailE.length); c.s = Math.min(over, c.total * 0.5); this.place(c); continue; }
         const over = c.s - c.total;
         this.buildPath(c, c.to, c.next, c.lane);
         c.s = over;
