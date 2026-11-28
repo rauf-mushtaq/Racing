@@ -31,6 +31,8 @@ function blockRectAt(x, z, r) {
   return x > x0 - r && x < x1 + r && z > z0 - r && z < z1 + r ? [x0, x1, z0, z1] : null;
 }
 const _push = { nx: 0, nz: 0, pen: 0 };
+// How high a car thrown by an explosion has to be before you drive under it, not into it (about the height of a car's roof).
+export const AIR_CLEAR = 1.05;
 function pushOutStatic(x, z, r) {
   const b = blockRectAt(x, z, r); if (!b) return null;
   const cand = [[x - (b[0] - r), -1, 0], [(b[1] + r) - x, 1, 0], [z - (b[2] - r), 0, -1], [(b[3] + r) - z, 0, 1]];
@@ -267,7 +269,7 @@ export class PoliceChase {
     if (c.hp <= 0) {
       c.wreck = true; c.burn = 0; c.speed *= 0.4; this.kills++; this.heat = Math.min(5.99, this.heat + 0.35); if (this.solo && byYou) this.callEveryone();      // (the patrol car after you destroyed: every unit)
       this.messages.push(c.kind ? 'PURSUIT TRUCK DOWN' : 'CRUISER DOWN'); this.fx.explosion(c.x, c.y, c.z, 0.7); this.onBoom && this.onBoom(c.x, c.z, 0.7);
-      c.vy = 5; c.air = true; c.rollRate = (this.rnd() - 0.5) * 8;
+      c.vy = Math.max(c.vy || 0, 8 + this.rnd() * 3); c.air = true; c.rollRate = (this.rnd() - 0.5) * 8;          // (blown up: it goes up in the air for a second, high enough to drive under)
     }
   }
   groundTilt(c, dt) {
@@ -368,6 +370,7 @@ export class PoliceChase {
     const pv = this.mode === 'stop' || this.solo ? car.worldVel() : null;
     for (const c of this.cops) {
       const dx0 = c.x - car.x, dz0 = c.z - car.z; if (dx0 * dx0 + dz0 * dz0 > 100) continue; const cf = [Math.sin(c.h), Math.cos(c.h)];
+      if (c.air && c.y - groundAt(c.x, c.z).y > AIR_CLEAR) continue;                                  // (up in the air over you: you drive under it, untouched)
       // (pulled over, or one patrol car after you: whose fault is a knock? Whoever was closing on the other faster, before it.)
       let yours = false; if (pv) { const dl = Math.hypot(dx0, dz0) || 1, mine = (pv[0] * dx0 + pv[1] * dz0) / dl, its = -(cf[0] * dx0 + cf[1] * dz0) * c.speed / dl; yours = mine > 4 && mine > its + 2; }
       for (const off of offs) for (const co of [-c.len * 0.3, 0, c.len * 0.3]) {

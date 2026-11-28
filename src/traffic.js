@@ -180,6 +180,7 @@ export class Traffic {
     return true;
   }
   spawn(c, player, minD, maxD, initial = false) {
+    c.lift = 0; c.vy = 0; c.airRoll = 0; c.rollRate = 0;                                              // (a wreck thrown into the air comes back down as a new car)
     if (Math.abs(player.x) > EDGE + 150 || Math.abs(player.z) > EDGE + 150) return this.spawnHwy(c, player, minD, maxD, initial);
     c.ave = false;
     if (c.hwy) { c.hwy = false; c.type = this.pickType(); c.len = this.models[c.type].len; c.mass = this.models[c.type].mass; c.rad = this.models[c.type].rad; c.h = undefined; }
@@ -241,7 +242,9 @@ export class Traffic {
     c.hp -= amount;
     if (c.hp > 0) return false;
     this.knock(c, c.mode === 'knocked' ? c.vx : Math.sin(c.h) * (c.speed || 0) * 0.5, c.mode === 'knocked' ? c.vz : Math.cos(c.h) * (c.speed || 0) * 0.5, 0);
-    c.mode = 'wreck'; c.burn = 0; c.knockT = 0; c.speed = 0; return true;
+    c.mode = 'wreck'; c.burn = 0; c.knockT = 0; c.speed = 0;
+    c.vy = 8 + Math.random() * 3; c.lift = c.lift || 0; c.rollRate = (Math.random() - 0.5) * 5;          // (it blows up into the air for a second: high enough to drive under)
+    return true;
   }
 
   // A car that has been knocked off its path sits on whatever ground it ended up on: its height follows the
@@ -259,7 +262,12 @@ export class Traffic {
   // A car that has been knocked off its path (or wrecked): slides to a halt on the ground, and is cleared away after a while.
   stepKnocked(c, dt, player, respawn) {
     c.x += c.vx * dt; c.z += c.vz * dt; c.h += c.spin * dt;
+    // (thrown up by an explosion: the height and the tumble above the ground it settles on, taken off before settling and put back after)
+    if (c.y != null) { c.y -= c.lift || 0; c.roll = (c.roll || 0) - (c.airRoll || 0); }
     this.settle(c);
+    if (c.vy || c.lift > 0) { c.vy -= 18 * dt; c.lift = (c.lift || 0) + c.vy * dt; c.airRoll = (c.airRoll || 0) + (c.rollRate || 0) * dt; if (c.lift <= 0) { c.lift = 0; c.vy = 0; c.rollRate = 0; } }
+    else if (c.airRoll) c.airRoll *= Math.exp(-6 * dt);
+    c.y += c.lift || 0; c.roll += c.airRoll || 0;
     const wreck = c.mode === 'wreck';
     const sp = Math.hypot(c.vx, c.vz), dec = Math.max(0, sp - (wreck ? 11 : 7) * dt) / (sp || 1);
     c.vx *= dec; c.vz *= dec; c.spin *= Math.exp(-2 * dt);
@@ -346,7 +354,7 @@ export class Traffic {
       for (const c of m.list) {
         this.eul.set(-(c.pitch || 0), c.h, c.roll || 0, 'YXZ'); q.setFromEuler(this.eul); v.set(c.x, c.y ?? 0, c.z); m4.compose(v, q, one);
         const wr = c.mode === 'wreck'; m.set.add(m4, wr ? WRECK_COLOR : c.police !== undefined ? WHITE : c.color, (c.x - player.x) ** 2 + (c.z - player.z) ** 2, c, c.speed || 0, c.h, this.dt, wr);
-        v.y += 0.03; m4.compose(v, q, one); if (nb < CAP * 2) this.blobs.setMatrixAt(nb++, m4);
+        v.y += 0.03 - (c.lift || 0); m4.compose(v, q, one); if (nb < CAP * 2) this.blobs.setMatrixAt(nb++, m4);
         if (++i >= CAP) break;
       }
       m.set.end();

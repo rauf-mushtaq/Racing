@@ -128,7 +128,7 @@ export function collideTerrain(car, onHit) {
 export function collideTraffic(car, traffic, onHit, onCar) {
   const f = car.fwd, { offs, r: RAD } = carCircles(car), reach = 100 + Math.max(0, (car.s.len || 4.6) - 4.6) * 12;
   for (const t of traffic.cars) {
-    if (!t.active) continue;
+    if (!t.active || t.lift > 1.05) continue;                                                       // (blown up into the air: you drive under it)
     const dx0 = t.x - car.x, dz0 = t.z - car.z;
     if (dx0 * dx0 + dz0 * dz0 > reach) continue;
     const tf = [Math.sin(t.h), Math.cos(t.h)];
