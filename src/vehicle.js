@@ -300,7 +300,10 @@ export class Vehicle {
     const kb = clamp((spd - 1.2) / 3.5, 0, 1);
     w = w * kb + (vx * td / L) * (1 - kb);
     vy *= kb + (1 - kb) * 0.85;
-    if (thr < 0.05 && Math.abs(vx) < 0.25 && (brk > 0.05 || inp.handbrake || Math.abs(vx) < 0.05)) {
+    // (easy handling: an automatic's auto-hold. Off both pedals at a crawl, the car settles and stays put, rather than creeping off on its idle or rolling
+    // down a slope: pulled over by the police, letting go of everything must not count as driving away.)
+    if (this.arcade && thr < 0.05 && Math.abs(vx) < 1.0) vx *= Math.exp(-dt * 6);
+    if (thr < 0.05 && Math.abs(vx) < 0.25 && (brk > 0.05 || inp.handbrake || Math.abs(vx) < 0.05 || this.arcade)) {
       vx = 0; for (const wi of W) wi.w = 0;
     }
 
