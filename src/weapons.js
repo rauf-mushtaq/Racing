@@ -353,10 +353,10 @@ export class Arsenal {
     if (i === this.cur && this.swapT <= 0) i = -1;
     if (i === this.cur && this.swapT <= 0) return;
     if (i >= 0) this.last = i;
-    this.pending = i; this.swapT = 0.28;
+    this.pending = i; this.swapT = this.cur < 0 && this.draw === 0 ? 0.04 : 0.28;          // (empty-handed: the hand goes straight for the holster)
   }
   cycle(d) { const from = this.swapT > 0 ? this.pending : this.cur; let i = from + d; if (i >= ORDER.length) i = -1; if (i < -1) i = ORDER.length - 1; this.select2(i); }
-  select2(i) { if (i >= 0) this.last = i; this.pending = i; this.swapT = 0.28; }
+  select2(i) { if (i >= 0) this.last = i; this.pending = i; this.swapT = this.cur < 0 && this.draw === 0 ? 0.04 : 0.28; }
   holster() { if (this.cur >= 0) { this.pending = -1; this.swapT = 0.2; } this.aimToggle = false; this.reloadT = 0; }
   toggleAim() { if (this.cur >= 0) this.aimToggle = !this.aimToggle; }
   reload() {

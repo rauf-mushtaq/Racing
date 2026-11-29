@@ -61,13 +61,15 @@ try {
   const gun = await P.evaluate(() => {
     const g = window.__game, A = g.arsenal, w = g.walker; for (let i = 0; i < 60; i++) g.tick(1 / 60);
     A.select(0); const d = []; let shown = -1;
-    for (let i = 0; i < 60; i++) { g.tick(1 / 60); d.push(+A.draw.toFixed(2)); if (shown < 0 && A.models.pistol.visible) shown = A.draw; }
+    const thigh = new A.models.pistol.position.constructor(), hand = thigh.clone();
+    for (let i = 0; i < 60; i++) { g.tick(1 / 60); d.push(+A.draw.toFixed(2)); if (A.draw > 0.36 && A.draw < 0.5 && shown < 0) { w.person.worldPos('Bip01_R_Thigh', thigh); shown = +A.models.pistol.position.distanceTo(thigh).toFixed(2); } }
+    w.person.worldPos('Bip01_R_Hand', hand); const inHand = +A.models.pistol.position.distanceTo(hand).toFixed(2);
     const drawn = A.draw, h = A.W.holster;
     A.select(0); for (let i = 0; i < 60; i++) g.tick(1 / 60);
     const worn = A.models.pistol.visible, hip = A.models.pistol.position.distanceTo(w.person.worldPos('Bip01_R_Thigh', A.models.pistol.position.clone()));
-    return { h, drawn, at: d.findIndex(x => x >= 1), shown, worn, hip: +hip.toFixed(2), after: A.draw };
+    return { h, drawn, at: d.findIndex(x => x >= 1), shown, inHand, worn, hip: +hip.toFixed(2), after: A.draw };
   });
-  check('a pistol comes out of a holster on the right hip, at an even pace (about half a second)', gun.h === 'hip' && gun.drawn === 1 && gun.at > 20 && gun.at < 40 && gun.shown > 0 && gun.shown < 0.45, JSON.stringify(gun));
+  check('a pistol comes out of a holster on the right hip (the gun by the hip as the hand takes hold, in the hand at the end), in about half a second', gun.h === 'hip' && gun.drawn === 1 && gun.at > 20 && gun.at < 40 && gun.shown >= 0 && gun.shown < 0.4 && gun.inHand < 0.15, JSON.stringify(gun));
   check('put away, it is worn in the holster (where you can see it)', gun.after === 0 && gun.worn && gun.hip < 0.35, JSON.stringify(gun));
 
   console.log('off the motorbike');
