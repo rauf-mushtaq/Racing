@@ -39,10 +39,14 @@ export class Visit {
   // env: { scene, interior, walker, toast(text, secs) }
   constructor(env) { this.env = env; this.active = false; this.people = []; this._prompt = ''; this.venue = null; }
   get prompt() { return this._prompt; }
+  // A house (venue kind 'home') can be bought (env.house, life.js): one of yours stands empty for you, and you can rest in it.
   begin(venue, type) {
     this.end(); const R = this.env.interior.room; this.venue = venue; this.active = true;
-    this.people = R.spots.map((s, i) => new Person(this, s, i));
-    if (type && this.env.toast) this.env.toast(type.name + ': ' + type.blurb.toUpperCase(), 2.4);
+    const H = this.env.house, home = venue && venue.kind === 'home' && H, mine = home && H.owned(venue);
+    this.people = mine ? [] : R.spots.map((s, i) => new Person(this, s, i));
+    if (mine) this.env.toast && this.env.toast('YOUR HOUSE', 2);
+    else if (home) this.env.toast && this.env.toast(`A FAMILY HOME. FOR SALE: $${H.price(venue).toLocaleString('en-US')}`, 2.6);
+    else if (type && this.env.toast) this.env.toast(type.name + ': ' + type.blurb.toUpperCase(), 2.4);
   }
   end() { for (const p of this.people) p.dispose(); this.people.length = 0; this.active = false; this._prompt = ''; }
   update(dt) {
@@ -54,8 +58,14 @@ export class Visit {
       if (far && (this.frame + i) % 3) continue; p.update(Math.min(p.acc, 0.1)); p.acc = 0;
     }
     this._prompt = Math.hypot(R.exit.x - P.x, R.exit.z - P.z) < 1.7 && P.y < R.oy + 0.3 ? 'LEAVE' : '';
+    const H = this.env.house; if (!this._prompt && H && this.venue && this.venue.kind === 'home') this._prompt = H.owned(this.venue) ? 'REST' : `BUY THIS HOUSE: $${H.price(this.venue).toLocaleString('en-US')}`;
     // A tower with a helipad on its roof (roofs.js): the lifts at the back of the lobby go up to it.
     if (!this._prompt && this.venue && this.venue.roof && R.lifts && P.y < R.oy + 0.3) for (const [x, z] of R.lifts) if (Math.hypot(R.ox + x - P.x, R.oz + z - P.z) < 1.8) { this._prompt = 'LIFT TO THE ROOF'; break; }
   }
-  use() { return this._prompt === 'LEAVE' ? 'exit' : this._prompt === 'LIFT TO THE ROOF' ? 'roof' : false; }
+  use() {
+    const H = this.env.house;
+    if (H && /^BUY THIS HOUSE/.test(this._prompt)) { if (H.buy(this.venue)) { for (const p of this.people) p.dispose(); this.people.length = 0; } return true; }          // (bought: the family has moved out)
+    if (H && this._prompt === 'REST') { H.rest(); return true; }
+    return this._prompt === 'LEAVE' ? 'exit' : this._prompt === 'LIFT TO THE ROOF' ? 'roof' : false;
+  }
 }

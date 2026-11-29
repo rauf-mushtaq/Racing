@@ -18,7 +18,7 @@ export class SeatedDriver {
     try {
       const p = await loadPerson(key); if (this.want !== key) return;
       if (this.person) this.root.remove(this.person.root);
-      this.person = p; this.root.add(p.root); p.setShadows && p.setShadows(this.shadows); this.pose(0);
+      this.person = p; this.root.add(p.root); p.setShadows && p.setShadows(this.shadows); this.pose(0); if (this.onPerson) this.onPerson(p);
     } catch (e) { console.warn('driver model not loaded', e); }
   }
   // Sit in a car (its mesh group, with userData.body and userData.cockpit.seat); null takes the driver out.

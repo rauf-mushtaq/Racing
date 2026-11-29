@@ -312,6 +312,45 @@ export const PLANS = {
     R.cams.push({ x: R.ox + W / 2 - 0.5, y: R.oy + H - 0.3, z: R.oz + 0.5, yaw: -0.7, sweep: 0.6, range: 13, fov: 0.6 });
     R.spot('clerk', 4.4, 3.2, Math.PI, { armed: true }); R.spot('customer', -2.4, 4.0, 0, { aisle: true }); R.spot('customer', 1.6, 8.0, 0, { aisle: true });
   },
+  // ---- A clothing store: rails of shirts, jackets and dresses on the floor, folded jeans and jumpers on the shelves, a wall of caps and hats, a long
+  // mirror, two fitting rooms at the back; the counter by the door with its till, and the back office's safe. You can buy things here (heist.js, life.js),
+  // or rob it.
+  clothes(R, v, rnd) {
+    const W = 16, D = 12, H = 3.4, black = C(0x141416), oak = C(0xb48a5a), steel = C(0xb9bec4);
+    R.shell(W, D, H, { floor: C(0xffffff), wall: C(0xf1eee8), trim: black });
+    const COLS = [0x1f2a44, 0xe8e2d4, 0x7a1e22, 0x2f4a32, 0x9a8a70, 0x1a1a1c, 0xc7b39a, 0x4a6a8a, 0xb24a2a, 0x6a6e74, 0xd8c7a2, 0x2b3a5c];
+    const garment = () => C(COLS[(rnd() * COLS.length) | 0]);
+    // Rails: a steel bar on two posts, garments hanging from it (each a jacket, a shirt or a dress, side on), their hems at different heights.
+    const rail = (x0, x1, z) => {
+      for (const x of [x0, x1]) R.box('metal', x - 0.02, z - 0.02, x + 0.02, z + 0.02, 0, 1.6, steel);
+      R.box('metal', x0, z - 0.012, x1, z + 0.012, 1.56, 1.585, steel);
+      for (let x = x0 + 0.12; x < x1 - 0.08; x += 0.09 + rnd() * 0.05) { const len = 0.65 + rnd() * 0.55; R.box('prop', x - 0.02, z - 0.24, x + 0.02, z + 0.24, 1.55 - len, 1.5, garment()); }
+    };
+    for (const z of [4.2, 6.6, 9.0]) { rail(-6.2, -2.2, z); rail(0.0, 4.0, z); }
+    // The shelves along the left wall: folded jeans and jumpers in stacks.
+    R.box('wood', -W / 2 + 0.05, 2.0, -W / 2 + 0.55, D - 2.6, 0, 2.4, oak, true);
+    for (const y of [0.45, 0.95, 1.45, 1.95]) for (let z = 2.2; z < D - 2.8; z += 0.42) { const n = 2 + ((rnd() * 4) | 0), c = garment(); R.box('prop', -W / 2 + 0.12, z, -W / 2 + 0.5, z + 0.34, y, y + n * 0.045, c); }
+    // The wall of caps and hats on the right, above a low cabinet.
+    R.box('wood', W / 2 - 0.5, 4.5, W / 2 - 0.05, 8.6, 0, 0.9, oak, true);
+    for (const y of [1.3, 1.65, 2.0]) for (let z = 4.7; z < 8.5; z += 0.36) { const c = garment(); R.drum('prop', W / 2 - 0.18, z, 0.1, y, y + 0.08, c, true, 12); R.box('prop', W / 2 - 0.32, z - 0.06, W / 2 - 0.2, z + 0.06, y, y + 0.012, c); }
+    // A long mirror, and two fitting rooms at the back (curtains drawn across them).
+    R.box('metal', -1.2, D - 0.12, 0.6, D - 0.05, 0.1, 2.3, C(0xe8eef2));
+    for (const x of [3.2, 5.4]) { R.box('wall', x - 0.05, D - 2.0, x + 0.05, D, 0, 2.4, C(0xe2ddd4), true); R.box('prop', x + 0.05, D - 2.0, x + 2.15, D - 1.95, 0.15, 2.3, C(0x7a1e22)); }
+    R.box('wall', 7.55, D - 2.0, 7.65, D, 0, 2.4, C(0xe2ddd4), true);
+    // Two shop dummies in the window.
+    for (const x of [-5.5, 5.0]) { R.drum('metal', x, 0.9, 0.18, 0, 0.04, black, true, 16); R.drum('metal', x, 0.9, 0.015, 0.04, 0.9, steel, false, 8); R.drum('prop', x, 0.9, 0.16, 0.9, 1.5, garment(), true, 14); R.drum('prop', x, 0.9, 0.09, 1.5, 1.72, C(0xe8e2d8), true, 12); }
+    // The counter by the door, the till; the bags and the tissue paper.
+    R.slab('prop', 3.0, 1.6, 7.0, 2.5, 0, 1.0, black, oak, true); till(R, 5.6, 2.05, 1.0);
+    R.item({ id: 'till', type: 'till', x: 5.6, z: 1.3, y: 1.0, r: 1.9, label: 'EMPTY THE TILL', dur: 2.4, value: 900 + Math.round(rnd() * 1400), staff: true });
+    for (let i = 0; i < 4; i++) R.box('prop', 3.3 + i * 0.25, 2.1, 3.5 + i * 0.25, 2.35, 1.0, 1.32, C(i % 2 ? 0xf2efe8 : 0x141416));
+    // The back office (its door on the left), and the safe.
+    R.box('wall', -7.9, D - 3.2, -4.4, D - 3.0, 0, H, C(0xe2ddd4), true); R.box('wall', -3.4, D - 3.2, -3.2, D, 0, H, C(0xe2ddd4), true); R.box('wall', -4.4, D - 3.2, -3.4, D - 3.0, 2.2, H, C(0xe2ddd4));
+    R.box('metal', -7.5, D - 1.2, -6.5, D - 0.2, 0, 1.1, C(0x2b2e33), true); R.box('emit', -7.2, D - 1.24, -6.8, D - 1.2, 0.7, 0.8, C(0xff3a2a).multiplyScalar(2));
+    R.item({ id: 'safe', type: 'safe', x: -7.0, z: D - 1.9, y: 0.6, r: 1.6, label: 'CRACK THE SAFE', dur: 7, value: 2600 + Math.round(rnd() * 2600), loud: false, obj: null });
+    ceilLights(R, [-5, -1.5, 2, 5.5], [2.6, 5.6, 8.6], 1.2, 0.22, 3.2); R.light(-4, 3.1, 3, 1); R.light(3, 3.1, 3, 1); R.light(-4, 3.1, 8, 0.9); R.light(4, 3.1, 8, 0.9); R.light(-6, 3.1, D - 1.5, 0.45);
+    R.cams.push({ x: R.ox + W / 2 - 0.5, y: R.oy + H - 0.3, z: R.oz + 0.5, yaw: -0.7, sweep: 0.6, range: 14, fov: 0.6 });
+    R.spot('clerk', 5.0, 3.1, Math.PI); R.spot('customer', -4.2, 5.4, 0, { aisle: true }); R.spot('customer', 2.0, 7.8, Math.PI, { aisle: true }); R.spot('customer', -0.4, 10.6, 0, { aisle: true });
+  },
   // ---- 10. Electronics store: a bright white hall, tables of phones, laptops and watches under glass (smash and grab), a wall of televisions, two tills, a
   // guard at the door, and the stockroom at the back with its safe ---------------------------------------------------------------------------------------
   electronics(R, v, rnd) {
@@ -705,6 +744,7 @@ PLANS.gym = function (R, v, rnd) {
   for (const x of [10, 11.4, 12.8, 14.2, 15.6]) { R.drum('metal', x, 2.3, 0.03, 0, 0.75, SILVER, false, 8); R.drum('prop', x, 2.3, 0.18, 0.75, 0.8, UPH, true, 14); }
   for (const [x, z] of [[20, 3], [20, 6.5], [-21.5, 3], [-21.5, 7]]) { R.drum('metal', x, z, 0.04, 0, 0.73, GRAPH, true, 8); R.drum('wood', x, z, 0.42, 0.73, 0.76, oak, false, 18); for (const s of [-1, 1]) { R.box('prop', x + s * 0.72 - 0.2, z - 0.2, x + s * 0.72 + 0.2, z + 0.2, 0.42, 0.47, C(0x5a6e6a)); R.box('prop', x + s * 0.92 - 0.04, z - 0.2, x + s * 0.92 + 0.04, z + 0.2, 0.47, 0.85, C(0x5a6e6a)); } }
   R.spot('barista', 13, 4.4, Math.PI); R.spot('cafe', 12.8, 1.8, 0);
+  R.item({ id: 'cafe', type: 'cafe', x: 13, z: 2.4, y: 1.0, r: 2.2, label: 'THE CAFÉ: BUY A DRINK', dur: 0 });          // (gym.js: drinks that help or hinder your training: life.js)
   plant(R, -6, 1.4, 1.8); plant(R, 6, 1.4, 1.8); plant(R, -24.5, 9, 2.0); plant(R, 24.5, 1.4, 2.0);
   // The front windows (light through them under the gallery and above it).
   for (const [x0, x1] of [[-24, -2], [2, 24]]) { R.box('emit', x0, -0.02, x1, 0.0, 0.5, M - 0.5, C(0xd8ecff).multiplyScalar(1.8)); R.box('emit', x0, -0.02, x1, 0.0, M + 0.5, H - 0.6, C(0xd8ecff).multiplyScalar(1.8)); for (let x = x0; x <= x1 + 0.01; x += (x1 - x0) / Math.round((x1 - x0) / 2)) R.box('metal', x - 0.04, -0.01, x + 0.04, 0.06, 0.45, H - 0.55, GRAPH); }

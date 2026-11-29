@@ -149,7 +149,7 @@ const KEYS = ['nroad', 'walk', 'curb', 'park', 'mark', 'amark', 'acurb', 'glass'
 const FAR_KEYS = ['nroad', 'walk', 'curb', 'park', 'mark', 'amark', 'acurb', 'glass', 'apt', 'shop', 'brick', 'modern', 'house', 'civic', 'roof', 'tile', 'plain', 'lot'];          // (plain: smooth painted or stone surfaces seen from afar, gable walls, chimneys, columns)
 const DETAIL_KEYS = ['props', 'sign', 'rail', 'gantry', 'pool', 'water', 'vglass', 'vmetal'];          // (vglass, vmetal: the glazing and the metalwork of the fronts of the places you can walk into, venues.js)
 const CASTS = new Set(['glass', 'apt', 'shop', 'brick', 'modern', 'house', 'civic', 'roof', 'tile', 'plain', 'props', 'pool', 'vmetal']);
-const SIGN_POOL = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 13, 14, 15];             // (the ordinary shops' signs: the other cells are the places' own)
+const SIGN_POOL = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 13, 14];                              // (the ordinary shops' signs: the other cells are the places' own)
 const UPV = new THREE.Vector3(0, 1, 0);                                   // (a hedge turned to face a street of the new city: newcity.js)
 const snap = h => Math.max(3.5, Math.round(h / 3.5) * 3.5);
 

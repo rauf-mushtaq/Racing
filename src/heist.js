@@ -201,12 +201,20 @@ export class Heist {
     for (const it of R.items) {
       if (it.state === 'done' || it.state === 'taken') continue; const d = Math.hypot(it.x - P.x, it.z - P.z); if (d < it.r && d < bd && Math.abs(P.y - (R.oy)) < 3) { bd = d; best = it; }
     }
+    // A shop that sells things (the jeweller, the clothing store): at the counter, while nobody is being robbed (no alarm, no violence, no gun out) and
+    // someone is there to serve you, the use button opens what is for sale (life.js).
+    const SELLS = { jeweller: 'jewellery', clothes: 'clothes' }[this.type && this.type.kind];
+    if (SELLS && !this.alarm && !(this.violenceT > 0) && !(this.env.arsenal && this.env.arsenal.drawn)) for (const a of this.actors) {
+      if (!a.alive || a.remove || a.state !== 'idle' || !/clerk|owner/.test(a.role)) continue; const d = Math.hypot(a.x - P.x, a.z - P.z);
+      if (d < 3.0 && d < bd + 0.6) { bd = d; best = { id: 'buy', type: 'buy', x: a.x, z: a.z, r: 3, label: SELLS === 'jewellery' ? 'BUY JEWELLERY' : 'BUY CLOTHES', shop: SELLS }; }
+    }
     // The manager (when he has his hands up): his key card.
     if (!this.keycard) for (const a of this.actors) if (a.role === 'manager' && a.alive && a.state === 'hands') { const d = Math.hypot(a.x - P.x, a.z - P.z); if (d < 1.9) { bd = d; best = { id: 'keycard', type: 'keycard', label: 'TAKE THE KEY CARD', dur: 1.2, r: 1.9, x: a.x, z: a.z, y: R.oy + 1, state: 'ready', actor: a }; } }
     return best;
   }
   blocker(it) {                                                                                                // why not yet?
     const P = this.env.walker;
+    if (it.type === 'buy') return null;
     if (it.staff || it.type === 'keycard') { for (const a of this.actors) if (a.alive && !a.remove && (a.role === 'clerk' || a.role === 'teller' || a.role === 'owner') && (a.state === 'idle') && Math.hypot(a.x - it.x, a.z - it.z) < 6) return 'THE ' + a.role.toUpperCase() + ' IS WATCHING: THREATEN OR KNOCK THEM OUT'; }
     if (it.type === 'case' && it.state === 'ready') return null;
     if (it.type === 'stack' && it.locked) return 'THE VAULT IS SHUT';
@@ -219,6 +227,7 @@ export class Heist {
     if (Math.hypot(R.exit.x - P.x, R.exit.z - P.z) < 1.7) return 'exit';
     if (this.task) { this.task = null; return true; }
     const it = this.nearest(); if (!it) return false;
+    if (it.type === 'buy') { this.env.shop && this.env.shop(it.shop); return true; }
     const why = this.blocker(it); if (why) { this.toast(why, 1.6); return true; }
     if (it.type === 'case') { if (it.state === 'ready') this.smash(it); this.finish(it); return true; }          // (one press: smash and grab)
     let dur = it.dur, label = it.label;

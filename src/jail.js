@@ -182,9 +182,12 @@ export class Jail {
       const V = this.V, rec = this.env.settings.record || {}, t = this.taken || {}, n = (rec.arrests || 0);
       const items = V.list.map(c => `<li>${c.name}${c.n > 1 ? ' ×' + c.n : ''}</li>`).join('');
       const held = ['your weapons and ammunition', 'your car keys'].concat(t.loot ? ['$' + t.loot.toLocaleString('en-US') + ' in stolen cash (kept as evidence)'] : []).map(s => `<li>${s}</li>`).join('');
+      // What it has cost you (life.js): the legal fees (more with every arrest), and a house sold if your money did not cover them.
+      const C = t.costs, $ = n => '$' + Math.round(n).toLocaleString('en-US');
+      const cost = C ? `<h4>WHAT IT COSTS YOU</h4><ul><li>Legal fees and bail: ${$(C.fee)}${n > 1 ? ' (more with every arrest)' : ''}</li>${C.sold.map(p => `<li>Your house (bought for ${$(p)}) was sold to pay them</li>`).join('')}${C.owed > 0 ? `<li>${$(C.owed)} could not be paid: written off, with your money gone</li>` : ''}</ul>` : '';
       this.card.innerHTML = `<div class="bk-box"><div class="bk-head"><b>CENTRAL CUSTODY</b><span>CUSTODY RECORD</span></div>
         <div class="bk-grid"><div class="bk-photo"><div class="bk-board">BOOKING<br>${String(1000 + ((Math.random() * 9000) | 0))}</div></div>
-        <div><h4>CHARGED WITH</h4><ul>${items}</ul><h4>SENTENCE</h4><p><em>${V.days} days</em> in the cells${n > 1 ? ` (your record: ${n} arrests)` : ''}. Out on day ${V.days + 1} at 09:00.</p><h4>HELD UNTIL RELEASE</h4><ul>${held}</ul></div></div>
+        <div><h4>CHARGED WITH</h4><ul>${items}</ul><h4>SENTENCE</h4><p><em>${V.days} days</em> in the cells${n > 1 ? ` (your record: ${n} arrests)` : ''}. Out on day ${V.days + 1} at 09:00.</p><h4>HELD UNTIL RELEASE</h4><ul>${held}</ul>${cost}</div></div>
         <button data-go="1">INTO THE CELLS (F)</button></div>`;
       if (document.exitPointerLock && document.pointerLockElement) document.exitPointerLock();
     }

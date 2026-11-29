@@ -13,6 +13,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
 import { Mocap } from './mocap.js';
 import { Moves } from './moves.js';
+import { fitOf } from './wear.js';
 
 export const PEOPLE = {
   agent:   { name: 'Agent',   file: 'assets/people/agent.glb',   sw: [0x202022, 0x1a1a1c] },
@@ -21,6 +22,15 @@ export const PEOPLE = {
   hoodie:  { name: 'Hoodie',  file: 'assets/people/hoodie.glb',  sw: [0x5b3b2b, 0x2b3350] },
   leather: { name: 'Leather', file: 'assets/people/leather.glb', sw: [0x5b3421, 0x6c6552] },
   tee:     { name: 'Tee',     file: 'assets/people/tee.glb',     sw: [0x8b8d93, 0x3b4a69] },
+  // Eight more: ordinary people (the same models as some of the pedestrians, at their textures' size), four women and four men.
+  maya:    { name: 'Maya',    file: 'assets/people/ped_f1.glb',  sw: [0x6a5a4e, 0x2e3440] },
+  sofia:   { name: 'Sofia',   file: 'assets/people/ped_f2.glb',  sw: [0x8a3a3a, 0x30343c] },
+  jade:    { name: 'Jade',    file: 'assets/people/ped_f3.glb',  sw: [0x3c5a7a, 0x22262c] },
+  nina:    { name: 'Nina',    file: 'assets/people/ped_f4.glb',  sw: [0xb08a6a, 0x3a3a40] },
+  marcus:  { name: 'Marcus',  file: 'assets/people/ped_m1.glb',  sw: [0x44536a, 0x2a2c30] },
+  leon:    { name: 'Leon',    file: 'assets/people/ped_m2.glb',  sw: [0x6a6e4a, 0x34302a] },
+  omar:    { name: 'Omar',    file: 'assets/people/ped_m3.glb',  sw: [0x5a4a3c, 0x26282e] },
+  theo:    { name: 'Theo',    file: 'assets/people/ped_m4.glb',  sw: [0x7a7f88, 0x2c3a52] },
 };
 // The police officers (lighter textures, since they are seen from a distance): blue and black uniforms, a plain-clothes vest, and a SWAT officer.
 export const COPS = {
@@ -47,11 +57,16 @@ export function setPeopleAnisotropy(n) { aniso = n; }
 
 function template(key) {
   key = COPS[key] || PEDS[key] ? key : personKey(key); const def = COPS[key] || PEDS[key] || PEOPLE[key];
-  if (!templates.has(key)) templates.set(key, new GLTFLoader().loadAsync(def.file).then(g => g.scene).catch(e => { templates.delete(key); throw e; }));
-  return templates.get(key);
+  if (!templates.has(def.file)) templates.set(def.file, new GLTFLoader().loadAsync(def.file).then(g => g.scene).catch(e => { templates.delete(def.file); throw e; }));          // (by file: a player and a pedestrian can share one)
+  return templates.get(def.file);
 }
 export const preload = key => { Mocap.load(); Moves.load(); return template(key); };
-export async function loadPerson(key) { key = COPS[key] || PEDS[key] ? key : personKey(key); const [t] = await Promise.all([template(key), Mocap.load(), Moves.load()]); return new Person(key, cloneSkinned(t)); }
+const FITS = new Map();
+export async function loadPerson(key) {
+  key = COPS[key] || PEDS[key] ? key : personKey(key); const [t] = await Promise.all([template(key), Mocap.load(), Moves.load()]); const p = new Person(key, cloneSkinned(t));
+  const file = (COPS[key] || PEDS[key] || PEOPLE[key]).file; if (!FITS.has(file)) FITS.set(file, fitOf(p)); p.fit = FITS.get(file);          // (once per model, in its rest pose)
+  return p;
+}
 
 // The real bones, parents first: [bone, the child it points at (to find its rest direction), which stick joint drives it, straighten (an arm)].
 const ARMS = ['L', 'R'].flatMap(s => [[`Bip01_${s}_UpperArm`, `Bip01_${s}_Forearm`], [`Bip01_${s}_Forearm`, `Bip01_${s}_Hand`], [`Bip01_${s}_Hand`, `Bip01_${s}_Finger2`]]);
@@ -107,6 +122,7 @@ export class Person {
       const pq = b.parent.getWorldQuaternion(new THREE.Quaternion()).invert();
       this.face[n] = { b, p0: b.position.clone(), q0: b.quaternion.clone(), down: new THREE.Vector3(0, -1, 0).applyQuaternion(pq), yaw: new THREE.Vector3(0, 1, 0).applyQuaternion(pq), pitch: new THREE.Vector3(1, 0, 0).applyQuaternion(pq) };
     }
+    this.fit = null; this.worn = [];                                             // (where a cap, glasses, a chain or a watch go on this person: wear.js, worked out in loadPerson)
   }
   // Blinking (every few seconds, sometimes twice) and the eyes moving about a little. dt in seconds.
   updateFace(dt) {
