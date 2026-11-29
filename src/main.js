@@ -16,6 +16,7 @@ import { Motes } from './motes.js';
 import { Birds } from './birds.js';
 import { DOFPass } from './dof.js';
 import { GRIME } from './paintfx.js';
+import { tickScans } from './scanlife.js';
 import { City, SP, N, EDGE, laneOffset, queryColliders, signalState, breakProp, WETNESS, FACADE } from './city.js';
 import { groundAt, ROADS, BUNKERS, AIRFIELD, WORLD_LIM, isWater, SEA_Y } from './world.js';
 import { blockRect, HELIPAD_BLOCK, hw } from './grid.js';
@@ -1873,7 +1874,7 @@ function tickBody(dt) {
   const pose = updateCarMesh(dt, alpha);
   if (seated && craft) { const show = !craft.ud.noRider; seated.show(show); if (show) seated.update(st === 'paused' || st === 'map' ? 0 : dt, { steer: (raw.foot && raw.foot.mx) || 0, w: craft.w, throttle: Math.max(0, (raw.foot && raw.foot.my) || 0), brake: 0 }); }
   else if (seated) { const show = !game.onFoot && st !== 'menu' && st !== 'loading' && game.camMode !== 2 && carMesh.visible; seated.show(show); if (show) seated.update(st === 'paused' || st === 'map' ? 0 : dt, { steer: car.steer / (car.s.steerMax || 0.6), w: car.w, throttle: car.throttle, brake: car.brakeIn }); }
-  if (st !== 'paused' && st !== 'map') { wheelFx(pose, dt); fx.update(dt); weatherStep(dt); }
+  if (st !== 'paused' && st !== 'map') { wheelFx(pose, dt); fx.update(dt); weatherStep(dt); tickScans(dt); }
   camera.updateMatrixWorld(); camFrustum.setFromProjectionMatrix(projScreen.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
   traffic.render(F, camFrustum);
   if (grass) grass.update(performance.now() / 1000, camera.position.x, camera.position.z);

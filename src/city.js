@@ -10,6 +10,7 @@ import * as THREE from 'three';
 import * as T from './textures.js';
 import { mulberry32, clamp, hash3 } from './util.js';
 import { buildVenue, venueKindFor, addVenue } from './venues.js';
+import { placeScans } from './scanlife.js';
 import { GB, rectPoly, chamferRect, roundedRect, circlePoly, scalePoly, offsetPoly, mergeGeoms, ccw, quadToward, tube } from './geom.js';
 import { makeProps } from './props.js';
 import { loadScanModels } from './scans.js';
@@ -161,7 +162,7 @@ class Ctx {
     this.hilly = hilly; this.base = 0; this.drop = 0;
     if (hilly) for (const k of KEYS) { const g = this.gb[k]; if (GROUND.has(k)) { g.lift = (x, y, z) => heightBL(x, z); g.fine = 12; } else g.lift = (x, y, z) => this.base - (y < 0.35 ? this.drop : 0); }
     this.colliders = [];
-    this.L = { bushes: [], trees: [], palms: [], lamps: [], poles: [], hedges: [], hydrants: [], bins: [], benches: [], sigZ: [], sigX: [], bills: [], parked: [] };
+    this.L = { bushes: [], trees: [], palms: [], lamps: [], poles: [], hedges: [], hydrants: [], bins: [], benches: [], sigZ: [], sigX: [], bills: [], parked: [], scans: [] };
     this.signN = 0;
   }
   H(x, z) { return this.hilly ? heightBL(x, z) : (this.baseY || 0); }
@@ -687,6 +688,7 @@ export class City {
     if (over()) yield;
     inst(P.geo.billFrame, P.mat.billFrame, L.bills, it => atN(it.x, it.y, it.z, it.yaw, 1), true, region.far);
     inst(P.geo.billFace, P.mat.billFace, L.bills, it => atN(it.x, it.y, it.z, it.yaw, 1), false, region.far);
+    if (L.scans.length) placeScans(region.detail, L.scans);                                     // (the scanned people, fronts and the wreck: scanlife.js)
     // Wires between neighbouring poles on the same pavement.
     const pts = [];
     for (let i = 1; i < L.poles.length; i++) {

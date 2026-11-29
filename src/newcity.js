@@ -12,6 +12,7 @@ import { addCollider, removeColliders } from './city.js';
 import { buildVenue, venueKindFor, VENUE_HOOK, placeVenue } from './venues.js';
 import { heightBL } from './hills.js';
 import { ROOF_HOOK, rekeyRoof } from './roofs.js';
+import { KINDS as SCAN } from './scanlife.js';
 import { hash3 } from './util.js';
 
 export const CURB = 0.15, MEDIAN_H = 0.18, PAVE = 4.5;
@@ -133,9 +134,23 @@ export function* netRegion(city, ctx, x0, z0, x1, z1, addCollider, brkKey) {
       const what = netKindOf(P, lot, faces);
       if (what.venue) return buildVenue(city, ctx, lot, faces, P.zone, what.venue, rnd);
       if (what.civic) return city.civic(ctx, lot, faces, P.zone, what.civic, rnd);
+      if (what.scan) return scanFront(city, ctx, lot, faces, what.scan, rnd);
       if (what.house) return city.addHouse(ctx, lot, faces, rnd);
       city.addBuilding(ctx, lot, faces, P.zone, d, e.cls === 'arterial', rnd);
     });
+    // People about: now and then someone standing on the pavement in front (a scanned person), and here and there one walking up and down it.
+    const hp = hash3(Math.round(P.cx), Math.round(P.cz), 63), fx = Math.sin(P.h), fz = Math.cos(P.h), tx = fz, tz = -fx, gy = (x, z) => CURB + (ctx.hilly ? heightBL(x, z) : 0);
+    if (!P.back && (P.zone === 'down' || P.zone === 'mid') && hp < 0.16) {
+      const o = (hash3(Math.round(P.cx), Math.round(P.cz), 64) - 0.5) * P.w * 0.6, x = P.cx + fx * (P.D / 2 + 2.2) + tx * o, z = P.cz + fz * (P.D / 2 + 2.2) + tz * o;
+      if (hp < 0.035) { const a = [P.cx + fx * (P.D / 2 + 2.8) - tx * P.w * 0.45, P.cz + fz * (P.D / 2 + 2.8) - tz * P.w * 0.45], b = [P.cx + fx * (P.D / 2 + 2.8) + tx * P.w * 0.45, P.cz + fz * (P.D / 2 + 2.8) + tz * P.w * 0.45]; L.scans.push({ kind: 'man_walk', x: a[0], z: a[1], y: gy(a[0], a[1]), h: 0, a, b }); }
+      else L.scans.push({ kind: hp < 0.075 ? 'man_stand' : hp < 0.115 ? 'woman_stand' : 'woman_idle', x, z, y: gy(x, z), h: P.h + (hash3(Math.round(P.cx), Math.round(P.cz), 65) - 0.5) * 2.4 });
+    }
+    // And once in a while out in the suburbs, a wrecked car left in front of a house.
+    if ((P.zone === 'low' || P.zone === 'sub') && !P.back && hash3(Math.round(P.cx), Math.round(P.cz), 66) < 0.018) {
+      const x = P.cx + fx * (P.D / 2 - 3.2), z = P.cz + fz * (P.D / 2 - 3.2), h = P.h + Math.PI / 2 + (hash3(Math.round(P.cx), Math.round(P.cz), 67) - 0.5) * 0.6;
+      L.scans.push({ kind: 'wreck', x, z, y: gy(x, z), h });
+      for (const off of [-1.3, 1.3]) addCollider({ type: 'circ', x: x + Math.sin(h) * off, z: z + Math.cos(h) * off, r: 1.05 }, ctx.colliders);
+    }
     if (over()) yield;
   }
   // -- The roundabouts: a ring of dashes round the island, and the island planted (a palm in the middle, bushes round it); a cul-de-sac's turning circle.
@@ -245,6 +260,10 @@ export function netKindOf(P, lot = squareLot(P), faces = FRONT) {
   const big = P.w > 22 && P.D > 22, house = (zone === 'sub' ? hz < 0.9 : zone === 'low' ? hz < 0.45 : false) && P.w < 20;
   if (house) return { house: true };
   if (P.back) return {};                                                                         // (no shop, bank or gym behind another building: their doors are on a street)
+  // (a scanned front: a real building's facade from Brno on a plot wide enough for it, in the middle city and further out; a scanned shop front on a small one)
+  const hs = hash3(Math.round(P.cx), Math.round(P.cz), 62);
+  if ((zone === 'mid' || zone === 'low') && hs < 0.07 && P.w >= 16.2) return { scan: P.w >= 17 && hs < 0.035 ? 'facade_a' : 'facade_b' };
+  if ((zone === 'low' || zone === 'sub') && hs > 0.95 && P.w >= 9) return { scan: 'storefront' };
   const civic = big ? (zone === 'down' || zone === 'mid' ? (hz < 0.07 ? 'bank' : hz < 0.09 ? 'hotel' : hz < 0.105 ? 'cinema' : null) : zone === 'low' && hz < 0.04 ? 'bank' : null) : null;
   if (civic) return { civic };
   const vk = venueKindFor(zone, lot, faces);
@@ -257,4 +276,13 @@ export function netPlaces() {
   if (PLACES) return PLACES; PLACES = [];
   for (const P of netLots()) { const w = netKindOf(P), kind = w.venue || (w.civic === 'bank' || w.civic === 'museum' ? w.civic : null); if (!kind) continue; PLACES.push({ kind, x: P.cx + Math.sin(P.h) * (P.D / 2 + 1.5), z: P.cz + Math.cos(P.h) * (P.D / 2 + 1.5) }); }
   return PLACES;
+}
+
+// A building with a scanned front (scanlife.js): a plain block of the scan's width and height behind, and the scan itself standing at its street face.
+function scanFront(city, ctx, lot, faces, kind, rnd) {
+  const K = SCAN[kind], cx = (lot.x0 + lot.x1) / 2, depth = Math.min(lot.z1 - lot.z0 - 1.5, kind === 'storefront' ? 9 : 16), z0 = lot.z0 + 1.6;
+  const b = { x0: cx - K.w / 2 + 0.2, x1: cx + K.w / 2 - 0.2, z0, z1: z0 + depth };
+  city.buildMass(ctx, b, kind === 'storefront' ? 'shop' : 'brick', Math.max(3.5, K.h - 0.6), faces, rnd, { rect: true });      // (its own street front is behind the scan)
+  const y = CURB + (ctx.hilly ? ctx.base : ctx.baseY || 0);
+  ctx.L.scans.push({ kind, x: cx, z: z0 - 0.5, y, h: Math.PI });
 }

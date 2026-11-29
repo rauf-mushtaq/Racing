@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Download the scans listed in tools/scans/sketchfab.json from Sketchfab (needs SKETCHFAB_API_TOKEN, a Sketchfab API token, in the environment),
-# then shrink each one for the game: weld, simplify, textures to 1024 webp, Draco geometry. Output: assets/scans/<out>.glb
+# then shrink each one for the game: to metal-roughness materials, weld, simplify, textures to 1024 webp, Draco geometry. Output: assets/scans/<out>.glb
 # Usage: tools/scans/sketchfab.sh [work dir]
 set -euo pipefail
 : "${SKETCHFAB_API_TOKEN:?set SKETCHFAB_API_TOKEN (a Sketchfab API token) in the environment}"
@@ -18,7 +18,8 @@ while IFS=$'\t' read -r uid out; do
   dir="$WORK/$out"; mkdir -p "$dir"
   curl -sfL "$url" -o "$dir/dl"
   if unzip -tq "$dir/dl" >/dev/null 2>&1; then unzip -oq "$dir/dl" -d "$dir"; src=$(ls "$dir"/*.gltf "$dir"/*.glb 2>/dev/null | head -1); else src="$dir/model.glb"; mv "$dir/dl" "$src"; fi
-  $GT weld "$src" "$dir/a.glb"
+  $GT metalrough "$src" "$dir/m.glb"      # (some scans come in the old specular-glossiness materials, which three.js no longer reads)
+  $GT weld "$dir/m.glb" "$dir/a.glb"
   $GT simplify "$dir/a.glb" "$dir/b.glb" --ratio 0.25 --error 0.002
   $GT resize "$dir/b.glb" "$dir/c.glb" --width 1024 --height 1024
   $GT webp "$dir/c.glb" "$dir/d.glb"

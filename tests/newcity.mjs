@@ -140,6 +140,16 @@ try {
     return { near, keyed, up, edge, heli: !!heli, padOn, doorOn, turn: +Math.atan2(R.frame.s, R.frame.c).toFixed(2) };
   });
   check('the new city\'s towers have helipads too, turned with their buildings: up the ladder onto the roof, the parapet holds you, the pad and the lift room\'s door on the roof, a helicopter waiting', !rf.none && rf.near && rf.keyed && rf.up.roof && Math.abs(rf.up.y) < 0.3 && rf.up.on && rf.edge.roof && rf.edge.on && rf.padOn && rf.doorOn && rf.heli, JSON.stringify(rf));
+  const sc = await P.evaluate(async () => {
+    const g = window.__game, T = await import('./src/scanlife.js'); for (const [x, z] of [[-300, 500], [600, 1000], [-1285, -1501]]) g.city.loadNow(x, z, 1);
+    await new Promise(r => setTimeout(r, 12000));
+    const kinds = {}; for (const reg of g.city.regions.values()) for (const o of reg.detail.children) { let n = null; o.traverse(q => { if (q.isMesh && !n) n = q.name; }); if (!n) continue; const k = /fsada_a/.test(n) ? 'facade_a' : /fsada_b/.test(n) ? 'facade_b' : /rp_dennis/.test(n) ? 'man' : /blacksedan/.test(n) ? 'wreck' : o.isGroup && o.children[0] && o.children[0].isGroup ? 'scan' : null; if (k) kinds[k] = (kinds[k] || 0) + 1; }
+    // An animated one moves: a bone's position changes from one moment to the next.
+    const bones = []; for (const reg of g.city.regions.values()) reg.detail.traverse(q => { if (q.isBone) bones.push(q); });
+    const pose = () => bones.map(b => b.quaternion.toArray().map(v => v.toFixed(4)).join()).join('|'), p0 = pose(); T.tickScans(0.3); const p1 = pose();
+    return { kinds, animated: T.scanStats().animated, bones: bones.length, moves: bones.length > 0 && p0 !== p1 };
+  });
+  check('real 3D scans in the new city: scanned building fronts, scanned people on the pavements (some animated: they move), a wrecked car', sc.kinds.facade_a > 0 && sc.kinds.facade_b > 0 && sc.kinds.man > 0 && sc.kinds.wreck > 0 && sc.animated > 0 && sc.moves, JSON.stringify(sc));
   check('every city race runs along the new streets (its gates and its start on the road)', v0.races.every(r => r.cps >= 3 && r.onRoad && r.world), JSON.stringify(v0.races));
   const st0 = await P.evaluate(async () => {
     const g = window.__game; g.story.abandon && g.story.abandon(); const M = g.story.available()[0]; if (!M) return { none: true };

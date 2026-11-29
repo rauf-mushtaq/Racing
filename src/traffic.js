@@ -40,13 +40,13 @@ export class Traffic {
     this.m4 = new THREE.Matrix4(); this.q = new THREE.Quaternion(); this.v = new THREE.Vector3(); this.one = new THREE.Vector3(1, 1, 1); this.up = new THREE.Vector3(0, 1, 0);
   }
 
-  makeSet(md, cap = CAP) { return { set: new CarSet(this.scene, md, cap, this.mats), list: [] }; }
+  makeSet(md, cap = CAP) { return { set: new CarSet(this.scene, md, cap, md.mats ? { ...this.mats, ...md.mats } : this.mats), list: [] }; }          // (a scanned car brings its own materials)
   // Police cars parked outside the police stations (city.js marks them with `police`: 0 a cruiser, 1 a 4x4); drawn with the police's own models.
   setPolice(models) { this.policeModels = [models.cruiser, models.truck]; this.policeSets = this.policeModels.map(md => this.makeSet(md, 24)); }
   modelOf(c) { return c.police !== undefined && this.policeModels ? this.policeModels[c.police] : this.models[c.type]; }
   colorOf(c) { return c.police !== undefined ? WHITE : c.color || (c.color = COLORS[(c.ci || 0) % COLORS.length]); }
   // A further kind of car (the detailed sports car), picked for about one car in ten.
-  addModel(md) { this.models.push(md); this.meshes.push(this.makeSet(md)); this.sports = this.models.length - 1; }
+  addModel(md, kind = 'sports') { this.models.push(md); this.meshes.push(this.makeSet(md)); this[kind] = this.models.length - 1; }
   pickType() { const r = this.rnd(); return r < 0.07 ? 4 : r < 0.1 ? 5 : r < 0.2 ? 3 : this.sports && r < 0.3 ? this.sports : (this.rnd() * 3) | 0; }
   setDensity(level, player) {
     const n = COUNTS[level] ?? COUNTS.normal;
@@ -395,7 +395,7 @@ export class Traffic {
       let i = 0; m.set.begin();
       for (const c of m.list) {
         this.eul.set(-(c.pitch || 0), c.h, c.roll || 0, 'YXZ'); q.setFromEuler(this.eul); v.set(c.x, c.y ?? 0, c.z); m4.compose(v, q, one);
-        const wr = c.mode === 'wreck'; m.set.add(m4, wr ? WRECK_COLOR : c.police !== undefined ? WHITE : c.color, (c.x - player.x) ** 2 + (c.z - player.z) ** 2, c, c.speed || 0, c.h, this.dt, wr);
+        const wr = c.mode === 'wreck'; m.set.add(m4, m.set.model.textured ? null : wr ? WRECK_COLOR : c.police !== undefined ? WHITE : c.color, (c.x - player.x) ** 2 + (c.z - player.z) ** 2, c, c.speed || 0, c.h, this.dt, wr);
         v.y += 0.03 - (c.lift || 0); m4.compose(v, q, one); if (nb < CAP * 2) this.blobs.setMatrixAt(nb++, m4);
         if (++i >= CAP) break;
       }
