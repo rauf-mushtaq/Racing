@@ -12,7 +12,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
 import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
-import { glowTex, carShadowTex } from './textures.js';
+import { glowTex } from './textures.js';                     // (no painted blob of shadow under the bike, the helicopter or the planes: they cast real shadows)
 import { marqueSpec } from './marque-specs.js';
 import { clamp, wrapAngle } from './util.js';
 import { groundAt, heightAt, SEA_Y, WORLD } from './world.js';
@@ -105,7 +105,6 @@ function pick(g, tris) {
 const meshOf = (g, mat, parent, shadow = true) => { const m = new THREE.Mesh(g, mat); m.castShadow = shadow && !mat.transparent; m.receiveShadow = !mat.transparent; parent.add(m); return m; };
 let _glow = null;
 const glow = () => _glow || (_glow = glowTex());
-function contactShadow(w, l, parent) { const cs = new THREE.Mesh(new THREE.PlaneGeometry(w, l).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ map: carShadowTex(), transparent: true, depthWrite: false })); cs.position.y = 0.02; cs.renderOrder = 2; cs.name = 'contact'; parent.add(cs); return cs; }
 function sprite(color, opacity, parent, x, y, z, sx, sy) { const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: glow(), color, transparent: true, opacity, depthWrite: false, blending: THREE.AdditiveBlending })); sp.position.set(x, y, z); sp.scale.set(sx, sy, 1); parent.add(sp); return sp; }
 
 // ---- The motorbike: a mesh in the shape main.js drives (as marques.js and scancars.js make them) ---------------------------------------------------
@@ -143,7 +142,6 @@ export function makeBike() {
   const tc = tailB.isEmpty() ? new THREE.Vector3(0, 0.8, T.box.min.z + 0.1) : tailB.getCenter(new THREE.Vector3()), hc = headB.isEmpty() ? new THREE.Vector3(0, 0.95, T.box.max.z - 0.3) : headB.getCenter(new THREE.Vector3());
   const tailGlow = [sprite(0xff2a10, 0.5, body, 0, tc.y, tc.z - 0.06, 0.35, 0.22)], headGlow = [sprite(0xe6eeff, 0.4, body, 0, hc.y, hc.z + 0.08, 0.45, 0.32)];
   const flame = new THREE.Sprite(new THREE.SpriteMaterial({ map: glow(), color: 0x5aa8ff, transparent: true, opacity: 0, depthWrite: false })); flame.visible = false; body.add(flame);
-  contactShadow(0.9, T.size.z + 0.4, root);
   // The rider: hips on the front of the seat, hands on the grips (the throttle is the right one: -x), eyes above and a little ahead of the hips.
   const sTop = seat.isEmpty() ? 0.8 : seat.max.y, sFront = seat.isEmpty() ? 0 : seat.max.z;
   const gc = grip.isEmpty() ? new THREE.Vector3(-0.33, 1.0, sFront + 0.45) : grip.getCenter(new THREE.Vector3()), gx = Math.abs(gc.x);
@@ -267,7 +265,6 @@ export class Heli extends Craft {
     super('heli'); const T = templates.heli, cfg = this.cfg;
     const M = craftMesh(T, { part: p => p.names.some(n => cfg.rotorPart.test(n)) ? 'rotor' : p.names.some(n => cfg.tailPart.test(n)) ? 'tailRotor' : null });
     this.mesh = M.root; this.mesh.name = 'heli'; this.len = T.size.z; this.rotor = M.rotor || null; this.tailRotor = M.tailRotor || null; this.R = M.rotorBox ? (M.rotorBox.max.x - M.rotorBox.min.x) / 2 : 9;
-    contactShadow(T.size.x * 0.7, T.size.z * 0.8, this.mesh);
     this.ud = { body: M.body, cockpit: { eye: new THREE.Vector3(0.5, 2.6, T.size.z * 0.38), seat: null, update() {} }, craft: this, noRider: true };
     this.mesh.userData = this.ud;
     this.spool = 0; this.onGround = true; this.alt = 0; this.sight = 420; this.cam = { dist: 26, height: 8, look: 2.5 }; this.ang = 0; this.tAng = 0;
@@ -347,7 +344,6 @@ export class Plane extends Craft {
       M.body.add(g); this.gear = g; this.lift = G.h + 0.1;
       for (const c of M.body.children) if (c !== g) c.position.y += this.lift;
     }
-    contactShadow(this.span * 0.8, this.len * 0.9, this.mesh);
     this.ud = { body: M.body, cockpit: { eye: new THREE.Vector3(0, T.size.y * 0.55 + this.lift, this.len * 0.32), seat: null, update() {} }, craft: this, noRider: true };
     this.mesh.userData = this.ud;
     this.thr = 0; this.spool = 0; this.onGround = true; this.alt = 0; this.sight = 600; this.v = 0; this.climbV = 0; this.ang = 0; this.wrecked = false;
