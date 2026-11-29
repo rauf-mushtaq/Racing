@@ -478,8 +478,8 @@ export class City {
       tile: std({ map: misc.tile, normalMap: misc.tile.normalMap, normalScale: new THREE.Vector2(1.1, 1.1), vertexColors: true, roughness: 0.82 }),
       plain: std({ map: misc.plain, color: new THREE.Color(1.28, 1.28, 1.28), vertexColors: true, roughness: 0.86 }),          // (the texture is near white, ~0.78 in linear terms: `color` makes up for it, so a colour given to `plain` is the colour seen)
       lot: std({ color: 0x8a8486, map: asp.map, roughnessMap: asp.roughnessMap, roughness: 1 }),
-      props: std({ vertexColors: true, roughness: 0.7, metalness: 0.2 }),
-      vmetal: std({ vertexColors: true, roughness: 0.32, metalness: 1, envMapIntensity: 1.2 }),          // (brushed aluminium, brass, steel: frames, handles, push bars)
+      props: std({ map: misc.plain, color: new THREE.Color(1.28, 1.28, 1.28), vertexColors: true, roughness: 0.78, metalness: 0 }),          // (painted panels, stone, render: matt, with the fine grain of a real surface; the metal parts are vmetal)
+      vmetal: std({ vertexColors: true, roughness: 0.4, metalness: 1, envMapIntensity: 1.0 }),          // (brushed aluminium, brass, steel: frames, handles, push bars)
       vglass: attachSSR(shopGlass(std({ vertexColors: true, color: 0x050607, roughness: 0.04, metalness: 0, envMapIntensity: 2.4 })), { range: 60, rough: 0.2, view: 90 }),
       pool: std({ vertexColors: true, roughness: 0.35, metalness: 0 }),
       water: poolMaterial(TOD.lampsOn, rippleTex()),

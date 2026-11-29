@@ -62,6 +62,38 @@ export class GB {
   // A slab's underside, facing down (box() only makes the walls and the top).
   ceil(x0, z0, x1, z1, y, s, col) { this.quad([x0, y, z0], [x1 - x0, 0, 0], [0, 0, z1 - z0], x0 / s, z0 / s, x1 / s, z1 / s, col); }
   box(x0, z0, x1, z1, y0, y1, s, col) { this.walls(x0, z0, x1, z1, y0, y1, s, s, col); this.flat(x0, z0, x1, z1, y1, s, col); }
+  // A box with its edges bevelled (b metres): real furniture, counters and cabinets are never razor-edged, and the thin slanted faces along every edge
+  // catch the light, which is most of what stops a box looking like a box. Six faces, twelve bevels, eight corner facets; UVs in metres / s.
+  bevelBox(x0, z0, x1, z1, y0, y1, b, s, col) {
+    const X = [x0, x0 + b, x1 - b, x1], Y = [y0, y0 + b, y1 - b, y1], Z = [z0, z0 + b, z1 - b, z1];
+    const P = (i, j, k) => [X[i], Y[j], Z[k]];
+    const poly = (pts, n) => {
+      const a = pts[0], u = [pts[1][0] - a[0], pts[1][1] - a[1], pts[1][2] - a[2]], v = [pts[2][0] - a[0], pts[2][1] - a[1], pts[2][2] - a[2]];
+      if ((u[1] * v[2] - u[2] * v[1]) * n[0] + (u[2] * v[0] - u[0] * v[2]) * n[1] + (u[0] * v[1] - u[1] * v[0]) * n[2] < 0) pts = pts.slice().reverse();
+      const l = Math.hypot(n[0], n[1], n[2]), nx = n[0] / l, ny = n[1] / l, nz = n[2] / l, ax = Math.abs(nx), ay = Math.abs(ny), az = Math.abs(nz), i0 = this.p.length / 3;
+      for (const p of pts) { const uu = ax >= ay && ax >= az ? p[2] : p[0], vv = ay > ax && ay >= az ? p[2] : p[1]; this.vtx(p[0], p[1], p[2], nx, ny, nz, uu / s, vv / s, col); }
+      for (let k = 1; k < pts.length - 1; k++) this.i.push(i0, i0 + k, i0 + k + 1);
+    };
+    // The faces.
+    poly([P(3, 1, 1), P(3, 2, 1), P(3, 2, 2), P(3, 1, 2)], [1, 0, 0]); poly([P(0, 1, 1), P(0, 2, 1), P(0, 2, 2), P(0, 1, 2)], [-1, 0, 0]);
+    poly([P(1, 3, 1), P(2, 3, 1), P(2, 3, 2), P(1, 3, 2)], [0, 1, 0]); poly([P(1, 0, 1), P(2, 0, 1), P(2, 0, 2), P(1, 0, 2)], [0, -1, 0]);
+    poly([P(1, 1, 3), P(2, 1, 3), P(2, 2, 3), P(1, 2, 3)], [0, 0, 1]); poly([P(1, 1, 0), P(2, 1, 0), P(2, 2, 0), P(1, 2, 0)], [0, 0, -1]);
+    // The bevels along the edges: four along each axis.
+    for (const [sy, sz] of [[0, 0], [0, 1], [1, 0], [1, 1]]) {                                                       // (along x)
+      const yo = sy ? 3 : 0, yi = sy ? 2 : 1, zo = sz ? 3 : 0, zi = sz ? 2 : 1; poly([P(1, yo, zi), P(2, yo, zi), P(2, yi, zo), P(1, yi, zo)], [0, sy ? 1 : -1, sz ? 1 : -1]);
+    }
+    for (const [sx, sz] of [[0, 0], [0, 1], [1, 0], [1, 1]]) {                                                       // (along y)
+      const xo = sx ? 3 : 0, xi = sx ? 2 : 1, zo = sz ? 3 : 0, zi = sz ? 2 : 1; poly([P(xo, 1, zi), P(xo, 2, zi), P(xi, 2, zo), P(xi, 1, zo)], [sx ? 1 : -1, 0, sz ? 1 : -1]);
+    }
+    for (const [sx, sy] of [[0, 0], [0, 1], [1, 0], [1, 1]]) {                                                       // (along z)
+      const xo = sx ? 3 : 0, xi = sx ? 2 : 1, yo = sy ? 3 : 0, yi = sy ? 2 : 1; poly([P(xo, yi, 1), P(xo, yi, 2), P(xi, yo, 2), P(xi, yo, 1)], [sx ? 1 : -1, sy ? 1 : -1, 0]);
+    }
+    // The corners.
+    for (const sx of [0, 1]) for (const sy of [0, 1]) for (const sz of [0, 1]) {
+      const xo = sx ? 3 : 0, xi = sx ? 2 : 1, yo = sy ? 3 : 0, yi = sy ? 2 : 1, zo = sz ? 3 : 0, zi = sz ? 2 : 1;
+      poly([P(xo, yi, zi), P(xi, yo, zi), P(xi, yi, zo)], [sx ? 1 : -1, sy ? 1 : -1, sz ? 1 : -1]);
+    }
+  }
 
   // Walls round a footprint. Corners that turn less than about 40 degrees get
   // smooth normals (so a rounded tower looks round, not faceted); sharper ones

@@ -10,16 +10,12 @@ import { VISIT_PLANS, sofa, rug, pendant, tree } from './rooms-visit.js';
 export const glassBox = (R, x0, z0, x1, z1, y0, y1) => {
   const m = new THREE.Mesh(new THREE.BoxGeometry(x1 - x0, y1 - y0, z1 - z0), R.mats.glass); m.position.set(R.ox + (x0 + x1) / 2, R.oy + (y0 + y1) / 2, R.oz + (z0 + z1) / 2); m.renderOrder = 3; R.loose.push(m); return m;
 };
-// Rows of goods on a shelf: little coloured boxes.
-const goods = (R, x0, z0, x1, z1, y0, rows, rnd, sx = 0.16) => {
-  const cols = [0xd23a3a, 0xe8c030, 0x3a78d2, 0x3aa860, 0xf0f0ec, 0xe27a30, 0x8a4ac2];
-  for (let r = 0; r < rows; r++) for (let x = x0; x < x1 - sx; x += sx + 0.025) for (let z = z0; z < z1 - 0.12; z += 0.16) { if (rnd() < 0.12) continue; const h = 0.14 + rnd() * 0.12; R.box('prop', x, z, x + sx, z + 0.13, y0 + r * 0.42, y0 + r * 0.42 + h, C(cols[(rnd() * cols.length) | 0])); }
-};
 // A shelving unit (gondola) of the given size with goods on both sides.
 const gondola = (R, x0, z0, x1, z1, rnd, h = 1.55) => {
+  // (the goods are a printed face of packets, tins and bottles on each side, as a supermarket's own shelves: not a heap of coloured blocks)
   R.box('metal', x0, z0, x1, z1, 0, h, C(0x8d949b), true);
-  const along = x1 - x0 > z1 - z0;
-  for (let k = 0; k < 4; k++) { const y = 0.25 + k * 0.38; if (along) { goods(R, x0 + 0.05, z0 - 0.12, x1 - 0.05, z0, y, 1, rnd); goods(R, x0 + 0.05, z1, x1 - 0.05, z1 + 0.12, y, 1, rnd); } else { for (const zz of [x0 - 0.12, x1]) for (let z = z0 + 0.05; z < z1 - 0.2; z += 0.19) { if (rnd() < 0.12) continue; R.box('prop', zz, z, zz + 0.12, z + 0.15, y, y + 0.14 + rnd() * 0.1, C([0xd23a3a, 0xe8c030, 0x3a78d2, 0x3aa860, 0xf0f0ec, 0xe27a30][(rnd() * 6) | 0])); } } }
+  if (x1 - x0 > z1 - z0) { R.goods(x0 + 0.05, z0 - 0.01, x1 - 0.05, z0 - 0.01, 0.1, h - 0.08, 0, -1); R.goods(x0 + 0.05, z1 + 0.01, x1 - 0.05, z1 + 0.01, 0.1, h - 0.08, 0, 1); }
+  else { R.goods(x0 - 0.01, z0 + 0.05, x0 - 0.01, z1 - 0.05, 0.1, h - 0.08, -1, 0); R.goods(x1 + 0.01, z0 + 0.05, x1 + 0.01, z1 - 0.05, 0.1, h - 0.08, 1, 0); }
 };
 // A glass-fronted fridge cabinet in a wall, glowing cold.
 const fridge = (R, x0, x1, z, depth, rnd) => {
@@ -52,6 +48,23 @@ const pile = (R, x, y, z, gold) => {
   const m = new THREE.Mesh(mergeGeoms(list), gold ? GOLD_MAT : CASH_MAT); m.castShadow = true; R.loose.push(m); return m;
 };
 const ceilLights = (R, xs, zs, w = 1.4, d = 0.25, k = 3) => { for (const x of xs) for (const z of zs) R.panel(x, z, w, d, R.H, C(0xfff3dc), k); };
+
+// A run of bottles on a shelf, as one mesh: each turned (a round body, a shoulder, a neck and a cap), in coloured glass, a few of each kind side by side.
+const BOTTLE_MAT = new THREE.MeshPhysicalMaterial({ vertexColors: true, roughness: 0.12, metalness: 0, clearcoat: 0.6, clearcoatRoughness: 0.1, envMapIntensity: 0.9 });
+const BOTTLE_PROFILES = [0.034, 0.03, 0.04].map((r, k) => { const h = [0.3, 0.26, 0.22][k], n = [0.012, 0.011, 0.014][k]; return new THREE.LatheGeometry([[0.001, 0], [r, 0], [r, h * 0.62], [r * 0.85, h * 0.7], [n, h * 0.82], [n, h], [0.001, h]].map(([x, y]) => new THREE.Vector2(x, y)), 8); });
+function bottleRun(R, x0, z0, x1, z1, y0, rows, along, rnd) {
+  const list = [], c = new THREE.Color(), glass = [0x1f4a22, 0x5a2a0e, 0xc8c290, 0x15161a, 0x6a1420, 0xcfe0ea, 0x8a6a2a];
+  for (let r = 0; r < rows; r++) {
+    let kind = 0, col = 0;
+    for (let t = along ? x0 : z0, i = 0; t < (along ? x1 : z1) - 0.07; t += 0.085, i++) {
+      if (i % 5 === 0) { kind = (rnd() * 3) | 0; col = glass[(rnd() * glass.length) | 0]; }
+      if (rnd() < 0.07) continue;
+      const g = BOTTLE_PROFILES[kind].clone(), x = along ? t + 0.04 : (x0 + x1) / 2, z = along ? (z0 + z1) / 2 : t + 0.04; g.translate(R.ox + x, R.oy + y0 + r * 0.4, R.oz + z);
+      c.set(col); const a = new Float32Array(g.attributes.position.count * 3); for (let j = 0; j < a.length; j += 3) { a[j] = c.r; a[j + 1] = c.g; a[j + 2] = c.b; } g.setAttribute('color', new THREE.BufferAttribute(a, 3)); list.push(g);
+    }
+  }
+  if (list.length) { const m = new THREE.Mesh(mergeGeoms(list), BOTTLE_MAT); R.loose.push(m); }
+}
 
 export const PLANS = {
   // ---- 1. Petrol station: a small kiosk, one clerk, a till ----------------------------------------------------------------------------------------------
@@ -285,7 +298,7 @@ export const PLANS = {
   liquor(R, v, rnd) {
     const W = 13, D = 10, H = 3.2, wine = C(0x6a1420);
     R.shell(W, D, H, { floor: C(0xffffff), wall: C(0xe8e0d0), trim: wine });
-    const bottles = (x0, z0, x1, z1, y0, rows, along) => { for (let r = 0; r < rows; r++) for (let t = along ? x0 : z0; t < (along ? x1 : z1) - 0.09; t += 0.11) { if (rnd() < 0.08) continue; const h = 0.26 + rnd() * 0.08, c = C([0x2a5a2a, 0x6a2a10, 0xd8c890, 0x1a1a22, 0x8a1a20, 0xcfe0ea][(rnd() * 6) | 0]); if (along) R.box('prop', t, z0, t + 0.07, z0 + 0.07, y0 + r * 0.4, y0 + r * 0.4 + h, c); else R.box('prop', x0, t, x0 + 0.07, t + 0.07, y0 + r * 0.4, y0 + r * 0.4 + h, c); } };
+    const bottles = (x0, z0, x1, z1, y0, rows, along) => bottleRun(R, x0, z0, x1, z1, y0, rows, along, rnd);
     for (const x of [-W / 2 + 0.05]) { R.box('wood', x, 1.0, x + 0.45, D - 1.2, 0, 2.3, C(0x4a3020), true); bottles(x + 0.4, 1.1, x + 0.47, D - 1.3, 0.3, 5, false); }
     for (const x of [-3.4, -1.4]) { R.box('wood', x, 2.6, x + 0.7, 7.4, 0, 1.5, C(0x4a3020), true); bottles(x - 0.08, 2.7, x, 7.3, 0.25, 3, false); bottles(x + 0.7, 2.7, x + 0.78, 7.3, 0.25, 3, false); }
     fridge(R, 0.6, 3.4, D - 0.75, 0.7, rnd);

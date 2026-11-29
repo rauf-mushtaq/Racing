@@ -141,20 +141,22 @@ export function surface(name) {
   return (SURF[name] = POLISHED.has(name) ? { ...scanSet({ map: S.map, normalMap: S.normalMap }, 'in_' + name), roughnessMap: S.roughnessMap } : scanSet(S, 'in_' + name));
 }
 // Which surfaces a kind of place has: [floor, walls, ceiling], and how the floor shines.
+// (clearcoat: how much the floor shines, as the real thing does: a lacquered showroom or a polished stone banking hall a good deal, a shop's vinyl or an
+// oiled oak floor only a little, a warehouse's concrete hardly at all; cr: how blurred its reflections are)
 const LOOK = {
-  petrol: ['vinyl', 'plaster', 'ceiling', { clearcoat: 0.25, rough: 1 }], shop: ['vinyl', 'plaster', 'ceiling', { clearcoat: 0.25, rough: 1 }],
-  jeweller: ['granite', 'plaster', 'ceiling', { clearcoat: 0.8, rough: 0.6 }], bank: ['marble', 'plaster', 'ceiling', { clearcoat: 0.85, rough: 0.6 }],
-  museum: ['oak', 'plaster', 'ceiling', { clearcoat: 0.55, rough: 0.9 }], gym: ['gymfloor', 'plaster', 'concrete', { clearcoat: 0.08, rough: 1 }],
-  police: ['epoxy', 'block', 'concrete', { clearcoat: 0.35, rough: 0.9 }],
-  liquor: ['vinyl', 'plaster', 'ceiling', { clearcoat: 0.25, rough: 1 }], electronics: ['epoxy', 'plaster', 'ceiling', { clearcoat: 0.6, rough: 0.7 }],
-  exchange: ['terrazzo', 'plaster', 'ceiling', { clearcoat: 0.7, rough: 0.7 }], gallery: ['oak', 'plaster', 'ceiling', { clearcoat: 0.55, rough: 0.9 }],
+  petrol: ['vinyl', 'plaster', 'ceiling', { clearcoat: 0.12, cr: 0.35, rough: 1 }], shop: ['vinyl', 'plaster', 'ceiling', { clearcoat: 0.12, cr: 0.35, rough: 1 }],
+  jeweller: ['granite', 'plaster', 'ceiling', { clearcoat: 0.38, cr: 0.22, rough: 0.65 }], bank: ['marble', 'plaster', 'ceiling', { clearcoat: 0.4, cr: 0.22, rough: 0.65 }],
+  museum: ['oak', 'plaster', 'ceiling', { clearcoat: 0.15, cr: 0.4, rough: 0.9 }], gym: ['gymfloor', 'plaster', 'concrete', { clearcoat: 0.05, cr: 0.5, rough: 1 }],
+  police: ['epoxy', 'block', 'concrete', { clearcoat: 0.22, cr: 0.3, rough: 0.9 }],
+  liquor: ['vinyl', 'plaster', 'ceiling', { clearcoat: 0.12, cr: 0.35, rough: 1 }], electronics: ['epoxy', 'plaster', 'ceiling', { clearcoat: 0.25, cr: 0.3, rough: 0.8 }],
+  exchange: ['terrazzo', 'plaster', 'ceiling', { clearcoat: 0.35, cr: 0.25, rough: 0.7 }], gallery: ['oak', 'plaster', 'ceiling', { clearcoat: 0.15, cr: 0.4, rough: 0.9 }],
   // The buildings you can walk into to look round (rooms-visit.js).
   // (glow: the light a white ceiling gets back from a bright room, which the room's few lamps, all below it, do not give it)
-  office: ['terrazzo', 'plaster', 'ceiling', { clearcoat: 0.9, rough: 0.5, glow: 0.45 }], flats: ['oak', 'plaster', 'plaster', { clearcoat: 0.5, rough: 0.8, glow: 0.4 }],
-  home: ['oak', 'plaster', 'plaster', { clearcoat: 0.5, rough: 0.8, glow: 0.38 }], store: ['vinyl', 'plaster', 'ceiling', { clearcoat: 0.4, rough: 0.9, glow: 0.42 }],
-  hotel: ['marble', 'plaster', 'plaster', { clearcoat: 0.9, rough: 0.5, glow: 0.32 }], cinema: ['carpet', 'plaster', 'concrete', { clearcoat: 0, rough: 1 }],
-  church: ['flags', 'ashlar', 'ashlar', { clearcoat: 0.15, rough: 0.9, glow: 0.22 }], warehouse: ['slab', 'block', 'concrete', { clearcoat: 0.3, rough: 0.9, glow: 0.15 }],
-  dealer: ['showroom', 'plaster', 'ceiling', { clearcoat: 1.0, rough: 0.2, glow: 0.5 }],
+  office: ['terrazzo', 'plaster', 'ceiling', { clearcoat: 0.35, cr: 0.25, rough: 0.6, glow: 0.45 }], flats: ['oak', 'plaster', 'plaster', { clearcoat: 0.15, cr: 0.4, rough: 0.85, glow: 0.4 }],
+  home: ['oak', 'plaster', 'plaster', { clearcoat: 0.15, cr: 0.4, rough: 0.85, glow: 0.38 }], store: ['vinyl', 'plaster', 'ceiling', { clearcoat: 0.15, cr: 0.35, rough: 0.95, glow: 0.42 }],
+  hotel: ['marble', 'plaster', 'plaster', { clearcoat: 0.4, cr: 0.22, rough: 0.6, glow: 0.32 }], cinema: ['carpet', 'plaster', 'concrete', { clearcoat: 0, rough: 1 }],
+  church: ['flags', 'ashlar', 'ashlar', { clearcoat: 0.04, cr: 0.5, rough: 0.95, glow: 0.22 }], warehouse: ['slab', 'block', 'concrete', { clearcoat: 0.06, cr: 0.5, rough: 0.95, glow: 0.15 }],
+  dealer: ['showroom', 'plaster', 'ceiling', { clearcoat: 0.65, cr: 0.12, rough: 0.35, glow: 0.5 }],
 };
 export const TEX = {};
 function makeTextures() {
@@ -247,7 +249,9 @@ export class Room {
   // Boxes: x0, z0, x1, z1 across the floor, y0..y1 up. `solid` makes it a thing to walk round (and to be shot at).
   box(kind, x0, z0, x1, z1, y0, y1, col, solid = false) {
     y0 += this.lift; y1 += this.lift;
-    this.gb[kind].box(this.ox + x0, this.oz + z0, this.ox + x1, this.oz + z1, this.oy + y0, this.oy + y1, 1.2, col);
+    const m = Math.min(x1 - x0, z1 - z0, y1 - y0);
+    if (BEVEL.has(kind) && m > 0.03) this.gb[kind].bevelBox(this.ox + x0, this.oz + z0, this.ox + x1, this.oz + z1, this.oy + y0, this.oy + y1, Math.min(0.018, m * 0.1), 1.2, col);      // (furniture: soft edges)
+    else this.gb[kind].box(this.ox + x0, this.oz + z0, this.ox + x1, this.oz + z1, this.oy + y0, this.oy + y1, 1.2, col);
     if (solid) this.boxes.push({ x0: this.ox + x0, x1: this.ox + x1, z0: this.oz + z0, z1: this.oz + z1, y0: this.oy + y0, y1: this.oy + y1 });
   }
   // A box with a different colour on top (a counter with a worktop).
@@ -412,6 +416,7 @@ function makeDust(R) {
 }
 
 // ---- The inside of a building ------------------------------------------------------------------------------------------------------------------------
+const BEVEL = new Set(['prop', 'metal', 'wood']);             // (what gets bevelled edges: the furniture, the counters, the machines; not the walls)
 export class Interior {
   // env: { scene, camera, renderer, walker, audio, hud }
   constructor(env) {
@@ -423,9 +428,9 @@ export class Interior {
       wall: m(THREE.MeshStandardMaterial, { map: TEX.plaster, vertexColors: true, roughness: 0.92, envMapIntensity: 0.6 }),
       ceil: m(THREE.MeshStandardMaterial, { map: TEX.ceil, vertexColors: true, roughness: 0.95, envMapIntensity: 0.4 }),
       prop: m(THREE.MeshStandardMaterial, { vertexColors: true, roughness: 0.55, metalness: 0.05, envMapIntensity: 0.9 }),
-      metal: m(THREE.MeshStandardMaterial, { vertexColors: true, roughness: 0.28, metalness: 0.92, envMapIntensity: 1.2 }),
+      metal: m(THREE.MeshStandardMaterial, { vertexColors: true, roughness: 0.48, metalness: 0.85, envMapIntensity: 0.9 }),
       emit: m(THREE.MeshBasicMaterial, { vertexColors: true }),
-      wood: m(THREE.MeshPhysicalMaterial, { vertexColors: true, roughness: 0.55, clearcoat: 0.35, clearcoatRoughness: 0.3, envMapIntensity: 0.8 }),
+      wood: m(THREE.MeshPhysicalMaterial, { vertexColors: true, roughness: 0.62, clearcoat: 0.12, clearcoatRoughness: 0.45, envMapIntensity: 0.6 }),
       turf: m(THREE.MeshStandardMaterial, { map: TEX.turf, vertexColors: true, roughness: 1, envMapIntensity: 0.3 }),
       goods: m(THREE.MeshStandardMaterial, { map: TEX.goods, vertexColors: true, roughness: 0.6, envMapIntensity: 0.7 }),
       books: m(THREE.MeshStandardMaterial, { map: TEX.books, vertexColors: true, roughness: 0.75, envMapIntensity: 0.5 }),
@@ -437,6 +442,7 @@ export class Interior {
     // scanned metal plate (where it is rubbed bright and where it is dull). See tools/scans/textures.py.
     if (SCANS.on) {
       const P = this.mats.prop; P.map = scanTex('propgrain_diff.webp'); P.normalMap = scanTex('propgrain_nor.webp', false, '#8080ff'); P.roughnessMap = scanTex('propgrain_rough.webp', false); P.color.setScalar(1.25); P.normalScale.set(0.6, 0.6);
+      const Wd = this.mats.wood; Wd.map = scanTex('in_oak_diff.webp'); Wd.normalMap = scanTex('in_oak_nor.webp', false, '#8080ff'); Wd.roughnessMap = scanTex('in_oak_rough.webp', false); Wd.color.setScalar(1.6); Wd.normalScale.set(0.7, 0.7);      // (timber with its grain, tinted by each piece's own colour)
       const Mt = this.mats.metal; Mt.roughnessMap = scanTex('metalwear_rough.webp', false); Mt.normalMap = scanTex('metalwear_nor.webp', false, '#8080ff'); Mt.normalScale.set(0.4, 0.4); Mt.roughness = 0.6;
     }
     attachSSR(this.mats.floor, { range: 22, rough: 0.35, view: 30 });                              // (a polished floor shows the lights, the counters and the people)
@@ -480,7 +486,7 @@ export class Interior {
     g.traverse(o => o.layers.set(1)); this.env.scene.add(g); this.group = g; this.venue = venue;
     // The surfaces of this kind of place.
     const look = LOOK[venue.kind] || LOOK.shop, F = surface(look[0]), Wl = surface(look[1]), Cl = surface(look[2]), fm = this.mats.floor;
-    fm.map = F.map; fm.normalMap = F.normalMap; fm.roughnessMap = F.roughnessMap; fm.roughness = look[3].rough; fm.clearcoat = look[3].clearcoat; fm.clearcoatRoughness = 0.15; fm.normalScale.set(1, 1); fm.needsUpdate = true;
+    fm.map = F.map; fm.normalMap = F.normalMap; fm.roughnessMap = F.roughnessMap; fm.roughness = look[3].rough; fm.clearcoat = look[3].clearcoat; fm.clearcoatRoughness = look[3].cr ?? 0.3; fm.normalScale.set(1, 1); fm.needsUpdate = true;
     const wm = this.mats.wall; wm.map = Wl.map; wm.normalMap = Wl.normalMap; wm.roughnessMap = Wl.roughnessMap; wm.roughness = 1; wm.needsUpdate = true;
     const cm = this.mats.ceil; cm.map = Cl.map; cm.normalMap = Cl.normalMap; cm.roughnessMap = Cl.roughnessMap; cm.roughness = 1; cm.emissiveMap = Cl.map; cm.emissive.setScalar(1); cm.emissiveIntensity = look[3].glow || 0; cm.needsUpdate = true;
     // Shadows: one light from overhead (a soft directional, square over the room) that casts them, with the room's other lamps filling in.
