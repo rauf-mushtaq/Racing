@@ -6,7 +6,7 @@
 import { check, open, step, finish } from './lib.mjs';
 
 try {
-  const { page: P, logs } = await open({ init: () => { try { localStorage.setItem('sunsetcity.v1', JSON.stringify({ quality: 'low', renderScale: 0.75, cash: 20000 })); } catch (e) { /* private mode */ } } });
+  const { page: P, logs } = await open({ init: () => { try { localStorage.setItem('sunsetcity.v1', JSON.stringify({ quality: 'low', renderScale: 0.75, cash: 20000, outfit: 'agent', lifeV: 1 })); } catch (e) { /* private mode */ } } });
   await P.evaluate(() => { window.__noRender = true; });
   await P.click('button[data-m="free"]');
   await P.waitForFunction(() => window.__game.game.state === 'free', null, { timeout: 60000 });

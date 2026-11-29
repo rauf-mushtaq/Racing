@@ -141,7 +141,7 @@ export class PoliceChase {
       ammoMissile: 6, ammoBomb: 4, kills: 0, officersDown: 0, shotAt: false, civilians: 0, maxStars: 2, spotted: true,
       blockT: 25, gunHeat: 0, cdOil: 0, cdSmoke: 0, cdShield: 0, shieldT: 0, gunOut: 0, jammed: false,
       lastSeenX: 0, lastSeenZ: 0, spawnT: 0, fireT: 1 / 16, regenMissile: 0, regenBomb: 0, endT: 0, spotCool: 0, wasSpotted: true, lastStars: 2, alt: 0, pulse: 0, shieldK: 0,
-      mode: 'chase', stopGoal: null, rammed: 0, sirenOn: true, solo: false, target: null,
+      mode: 'chase', stopGoal: null, rammed: 0, bumpedT: 0, sirenOn: true, solo: false, target: null,
     });
     this.cops.length = this.missiles.length = this.bombs.length = this.oils.length = this.smokes.length = this.messages.length = 0;
   }
@@ -362,6 +362,7 @@ export class PoliceChase {
     if (c.follow) {                                                                                     // a patrol car pulling someone over: up behind them, matching their speed, stopping where it is told (stop.js)
       const G = this.stopGoal, v = G ? G.v || 0 : 0; speedT = Math.min(speedT, dist < 2.5 ? 0 : v + (dist - 2.5) * (G && G.park ? 0.7 : 1.1));
       if (c.held || (G && G.hold)) speedT = 0;
+      if (G && G.park && Math.hypot(p.x - c.x, p.z - c.z) < 8) speedT = Math.min(speedT, 2.5);          // (pulling in behind a stopped car: creeping, so it does not shunt it)
     }
     if (this.officers && this.officers.holds(c, dist)) speedT = 0;                                      // an officer's car: pulled up while its officers are out (see officers.js)
     if (c.waitOff) speedT = 0;                                                                          // (its officer is running back to it: stop.js)
@@ -420,6 +421,7 @@ export class PoliceChase {
           c.hp -= Math.max(0, j / mt - 1.5) * 5 + Math.max(0, j / car.s.mass - 1.5);
           if (c.hp <= 0 && !c.wreck) this.damageCop(c, 1, yours);
           if (yours) this.rammed = Math.max(this.rammed, dv);                                         // (driving into the patrol car that is pulling you over: stop.js calls everyone)
+          else if (this.mode === 'stop') this.bumpedT = 1.5;                                          // (its fault, pulling in: the knock it gave your car is not you driving off: stop.js)
           if (this.onCrash) this.onCrash(j);
         }
       }

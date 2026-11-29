@@ -1,6 +1,8 @@
 // Sunset City: start-up, the game loop, cameras, menus and races.
 import * as THREE from 'three';
 import { Mocap } from './mocap.js';
+import { Life, housePrice } from './life.js';
+import { dress } from './wear.js';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
@@ -273,7 +275,7 @@ addEventListener('resize', resize);
 // World
 // ---------------------------------------------------------------------------
 const extraMats = [];
-let story = null, rides = null, gym, visit = null, dealer = null, stop = null, jail = null, brawl = null, motes = null, birds = null, heist = null, interior = null, melee = null, bigmap = null, heli = null, seated = null, grass = null, river = null, landmarks = null, buskers = null, structures, towns, sky, city, terrain, traffic, carMesh, heroMesh, gtMesh, police, fx, gates, hud, csm = null, probe = null, walker = null, arsenal = null, officers = null, footCam = null, debris = null, worldFx = null, peds = null, beams = null, rain = null;
+let story = null, life = null, rides = null, gym, visit = null, dealer = null, stop = null, jail = null, brawl = null, motes = null, birds = null, heist = null, interior = null, melee = null, bigmap = null, heli = null, seated = null, grass = null, river = null, landmarks = null, buskers = null, structures, towns, sky, city, terrain, traffic, carMesh, heroMesh, gtMesh, police, fx, gates, hud, csm = null, probe = null, walker = null, arsenal = null, officers = null, footCam = null, debris = null, worldFx = null, peds = null, beams = null, rain = null;
 const car = new Vehicle();
 const input = new Input();
 const driver = new Driver();
@@ -353,10 +355,12 @@ async function build() {
   });
   walker.placeWeapon = w => arsenal.place(w);
   interior = new Interior({ scene, camera, renderer, walker, audio, get hud() { return hud; }, shadows: Q.shadows ? (Q.shadow >= 2048 ? 2 : 1) : 0 });
-  heist = new Heist({ scene, interior, walker, arsenal, audio, fx: police.fx, toast: (t, s) => hud.toast(t, s), startWanted: stars => startWanted('robbery', stars), hurt: d => hurtPlayer(d), shake: v => { game.shake = Math.max(game.shake, v); } });
+  life = new Life({ settings, save, toast: (t, s) => hud.toast(t, s), audio, get gym() { return gym; }, dress: () => dressAll() });          // (money, houses, drinks, what you wear: life.js)
+  walker.onPerson = () => dressAll(); if (seated) seated.onPerson = () => dressAll(); dressAll();
+  heist = new Heist({ scene, interior, walker, arsenal, audio, fx: police.fx, shop: k => life.shop(k), toast: (t, s) => hud.toast(t, s), startWanted: stars => startWanted('robbery', stars), hurt: d => hurtPlayer(d), shake: v => { game.shake = Math.max(game.shake, v); } });
   settings.cash = settings.cash || 0;
-  gym = new Gym({ scene, interior, walker, audio, toast: (t, s) => hud.toast(t, s), settings, save });
-  visit = new Visit({ scene, interior, walker, toast: (t, s) => hud.toast(t, s) });                     // (any other building: walk in and look round)
+  gym = new Gym({ scene, interior, walker, audio, toast: (t, s) => hud.toast(t, s), settings, save, shop: k => life.shop(k), trainK: () => life.trainK });
+  visit = new Visit({ scene, interior, walker, toast: (t, s) => hud.toast(t, s), house: { owned: v => life.ownsHouse(v), price: v => housePrice(v), buy: v => life.buyHouse(v), rest: () => restAtHome() } });                     // (any other building: walk in and look round)
   dealer = new Dealer({ scene, interior, walker, audio, toast: (t, s) => hud.toast(t, s), settings, save, drive: (id, paint, v) => driveOut(id, paint, v) });     // (the car dealership: buy a car)
   // Rides that are not cars (rides.js): your motorbike beside your car at the start, a speedboat and a water scooter at the Port Meridian quay, a helicopter on
   // the helipad in the park south of the start.
@@ -885,6 +889,10 @@ function leaveCar(force) {
   game.onFoot = true; game.head = null; setState('free');
   return true;
 }
+// ---- What you wear (life.js, wear.js): on the character on foot and the one at the wheel --------------------------------------------------------
+function dressAll() { for (const p of [walker && walker.person, seated && seated.person]) if (p) dress(p, settings.wear || {}); }
+// Resting in a house of your own: back to full health, an hour on.
+function restAtHome() { game.hp = 100; game.hurtFlash = 0; hud.toast('YOU REST AT HOME: BACK TO FULL HEALTH', 2); audio.beep && audio.beep(660, 0.12, 0.15); }
 // ---- Getting out, seen (walker.getOut) ------------------------------------------------------------------------------------------------------
 // Where the hips are in the seat (the seated driver's, or the cockpit's seat; a helicopter or a plane has only the eye: the seat is under it), which side
 // the door is (the side the seat is on; the motorbike, the left), and whether there is room to get out there (else the other side, sliding across).
@@ -917,6 +925,7 @@ function climbOut(kind, mesh, cx, cz, h) {
   return true;
 }
 input.on('use', () => {
+  if (life && life.open) { life.close(); return; }                                                                                                       // (a shop's card open: the button shuts it)
   if (game.state !== 'free') return;
   if (story && (story.cut || story.say)) return;                                                                                                       // (F moves the talk on: story.js)
   if (stop && stop.choosing) { stop.use(); return; }                                                                                                    // (at the window: pay the fine, or go quietly)
@@ -967,7 +976,7 @@ function footUpdate(dt, raw) {
   const f = game.climb ? STILL : raw.foot; walker.update(dt, f, footCam.yaw, obstacles);
   footCamStep(dt, f, false); setAimRay(arsenal.cur >= 0 ? raw.arms.cursor : null);
   arsenal.update(dt, raw.arms, walker, camera, true); melee.update(dt);
-  walker.sprintK = 1 + 0.02 * (gym ? gym.stamina : 0);                                  // (stamina from the gym: a quicker sprint)
+  walker.sprintK = (1 + 0.02 * (gym ? gym.stamina : 0)) * (life ? life.sprintK : 1);          // (stamina from the gym: a quicker sprint; and what you have drunk)
   if (walker.interior) { interior.update(dt); heist.update(dt); if (gym) gym.update(dt, f); if (jail) jail.update(dt, f); if (visit) visit.update(dt); if (dealer) dealer.update(dt); return; }                // (in a building: nothing of the street reaches in)
   // The boot of the car is an armoury: walk up to it and the guns are topped up.
   const near = nearCar() && isHome(); if (near && !arsenal.nearCar && arsenal.needsStock()) arsenal.bootRestock(); arsenal.nearCar = near;
@@ -1409,7 +1418,7 @@ function arrest(V) {
     game.venueRet = v.dx !== undefined ? { x: v.x + v.dx * 0.6, z: v.z + v.dz * 0.6, h: Math.atan2(v.dx, v.dz), v } : { x: at.x, z: at.z, h: walker.h, v };
     walker.x = v.x; walker.z = v.z; walker.show(true);
     interior.build(v, planFor('police')); interior.enter(); footCam.reset(Math.PI); footCam.dist = 2.4; game.inside = v; game.insideT = 0;
-    jail.begin(v, V, { loot }); setState('free');
+    jail.begin(v, V, { loot, costs: life.arrested() }); setState('free');          // (legal fees: the more arrests, the more; houses sold if your money does not cover them)
     renderer.compile(scene, camera);
   });
 }
@@ -1434,7 +1443,7 @@ function buildingNear(x = walker.x, z = walker.z, h = walker.h) {
     const dx = px - x, dz = pz - z, d = Math.hypot(dx, dz); if (d > bd || d < 1e-3) continue;
     if ((dx * fx + dz * fz) / d < 0.45) continue;                                        // (facing it)
     bd = d; const kind = insideKindFor(c);
-    best = { kind, x, z, dx: -dx / d, dz: -dz / d, seed: (Math.round(cx * 7.3) * 73856093) ^ (Math.round(cz * 5.1) * 19349663), visit: !!(VENUE_TYPES[kind] && VENUE_TYPES[kind].visit), bld: c.bld || null, id: 'bld' + Math.round(cx) + ',' + Math.round(cz) };
+    best = { kind, x, z, dx: -dx / d, dz: -dz / d, seed: (Math.round(cx * 7.3) * 73856093) ^ (Math.round(cz * 5.1) * 19349663), visit: !!(VENUE_TYPES[kind] && VENUE_TYPES[kind].visit), bld: c.bld || null, area: c.type === 'box' ? (c.size ? c.size * c.size : (c.x1 - c.x0) * (c.z1 - c.z0)) : Math.PI * c.r * c.r, id: 'bld' + Math.round(cx) + ',' + Math.round(cz) };
     best.roof = ROOFS.get(best.id) || null;                                             // (a tower with a helipad: its lifts go up to the roof)
   }
   return best;
@@ -1896,6 +1905,7 @@ function tickBody(dt) {
     prof.mark('physics');
     if (foot) footUpdate(dt, raw);
     prof.mark('foot');
+    if (life) life.update(dt);
     traffic.patrolMax = game.chaseOn || game.stopOn || game.route || (jail && jail.active) || game.state !== 'free' ? 0 : NET.on ? 3 : 2;      // (police cars on their rounds in the traffic)
     traffic.update(dt, F, sig);
     if (game.chaseOn && police.active && police.result === 'running' && (game.patrolT = (game.patrolT || 0) - dt) <= 0) { game.patrolT = 0.5; joinPatrols(); }
@@ -2031,4 +2041,4 @@ function simulate(secs, inp, shaped = false) {
   }
   car.px = car.x; car.pz = car.z; car.ph = car.h;
 }
-if (DEBUG) window.__game = { get story() { return story; }, sidewalkSpot, planeCrash, startClimb, liftToRoof, offRoof, buyRide, roofThings, get rides() { return rides; }, leaveCraft, takeRide, get craft() { return game.craft; }, get dealer() { return dealer; }, chooseCar, driveOut, garageCars, get heroSpec() { return heroSpec; }, get ventoMesh() { return ventoMesh; }, left, carToTake, takeCar, homeCar, isHome, stolen, get stop() { return stop; }, get jail() { return jail; }, arrest, report, released, get gym() { return gym; }, get brawl() { return brawl; }, knockedOut, get dof() { return dofPass; }, get motes() { return motes; }, get birds() { return birds; }, get composer() { return composer; }, get heist() { return heist; }, hurtPlayer, bankCarried, venueNear, buildingNear, get visit() { return visit; }, VENUE_TYPES, get interior() { return interior; }, enterVenue, leaveVenue, get melee() { return melee; }, assault, bench, startBench, get bigmap() { return bigmap; }, toggleMap, teleportTo, snapToRoad, spotClear, teleportWhy, get heli() { return heli; }, get seated() { return seated; }, prof, guard, applyGuard, GPU_LADDER, CPU_LADDER, get arsenal() { return arsenal; }, get officers() { return officers; }, simulate, driver, input, tick, game, get walker() { return walker; }, get footCam() { return footCam; }, enterCar, leaveCar, setState, toMenu, get hud() { return hud; }, crime, startWanted, resumeFreeRoam, get debris() { return debris; }, get fx() { return fx; }, weather, GRIME, get peds() { return peds; }, get worldFx() { return worldFx; }, startChase, endChase, swapCar, get police() { return police; }, get carMesh() { return carMesh; }, get gtMesh() { return gtMesh; }, get heroMesh() { return heroMesh; }, car, Q, get grade() { return grade; }, get ao() { return aoPass; }, get gi() { return giPass; }, SSR, applyWeather, get grass() { return grass; }, get structures() { return structures; }, get towns() { return towns; }, get river() { return river; }, get landmarks() { return landmarks; }, get buskers() { return buskers; }, get city() { return city; }, get terrain() { return terrain; }, get traffic() { return traffic; }, camera, scene, renderer, startEvent, startFree, EVENTS, settings };
+if (DEBUG) window.__game = { get story() { return story; }, get life() { return life; }, sidewalkSpot, planeCrash, startClimb, liftToRoof, offRoof, buyRide, roofThings, get rides() { return rides; }, leaveCraft, takeRide, get craft() { return game.craft; }, get dealer() { return dealer; }, chooseCar, driveOut, garageCars, get heroSpec() { return heroSpec; }, get ventoMesh() { return ventoMesh; }, left, carToTake, takeCar, homeCar, isHome, stolen, get stop() { return stop; }, get jail() { return jail; }, arrest, report, released, get gym() { return gym; }, get brawl() { return brawl; }, knockedOut, get dof() { return dofPass; }, get motes() { return motes; }, get birds() { return birds; }, get composer() { return composer; }, get heist() { return heist; }, hurtPlayer, bankCarried, venueNear, buildingNear, get visit() { return visit; }, VENUE_TYPES, get interior() { return interior; }, enterVenue, leaveVenue, get melee() { return melee; }, assault, bench, startBench, get bigmap() { return bigmap; }, toggleMap, teleportTo, snapToRoad, spotClear, teleportWhy, get heli() { return heli; }, get seated() { return seated; }, prof, guard, applyGuard, GPU_LADDER, CPU_LADDER, get arsenal() { return arsenal; }, get officers() { return officers; }, simulate, driver, input, tick, game, get walker() { return walker; }, get footCam() { return footCam; }, enterCar, leaveCar, setState, toMenu, get hud() { return hud; }, crime, startWanted, resumeFreeRoam, get debris() { return debris; }, get fx() { return fx; }, weather, GRIME, get peds() { return peds; }, get worldFx() { return worldFx; }, startChase, endChase, swapCar, get police() { return police; }, get carMesh() { return carMesh; }, get gtMesh() { return gtMesh; }, get heroMesh() { return heroMesh; }, car, Q, get grade() { return grade; }, get ao() { return aoPass; }, get gi() { return giPass; }, SSR, applyWeather, get grass() { return grass; }, get structures() { return structures; }, get towns() { return towns; }, get river() { return river; }, get landmarks() { return landmarks; }, get buskers() { return buskers; }, get city() { return city; }, get terrain() { return terrain; }, get traffic() { return traffic; }, camera, scene, renderer, startEvent, startFree, EVENTS, settings };

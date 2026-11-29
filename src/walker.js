@@ -61,7 +61,7 @@ export class Walker {
     if (this.person && this.person !== p) { this.rig.root.remove(this.person.root); if (!this.lite) for (const k in this.person.mats) { const m = this.person.mats[k]; for (const t of [m.map, m.normalMap, m.roughnessMap]) t && t.dispose(); } }
     this.person = p; this.rig.root.add(p.root); lay1(p.root); this.body = new Body(p);
     for (const m of this.rig.meshes) m.visible = false;
-    this.pose(0);
+    this.pose(0); if (this.onPerson) this.onPerson(p);
   }
   async setOutfit(key) {
     key = this.lite && (COPS[key] || PEDS[key]) ? key : personKey(key); if (this.person && this.person.key === key) return; this.want = key;

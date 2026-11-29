@@ -360,6 +360,7 @@ export class Gym {
     if (Math.hypot(R.exit.x - P.x, R.exit.z - P.z) < 1.7) return 'exit';
     const it = this.nearest(); if (!it) return false;
     if (it.type === 'desk') { this.showMenu(true); return true; }
+    if (it.type === 'cafe') { this.env.shop && this.env.shop('cafe'); return true; }                     // (anyone can buy a drink: life.js)
     if (!this.tier) { this.toast('YOU NEED A MEMBERSHIP: SEE THE FRONT DESK', 1.8); return true; }
     if (it.type === 'ring' || it.type === 'dojo') { this.openChoice(it); return true; }
     this.start(it); return true;
@@ -390,7 +391,7 @@ export class Gym {
     const S = this.settings, key = stat === 'str' ? 'gymStr' : 'gymSta', T = TIERS[this.tier - 1]; if (!T) return;
     const cap = xpFor(T.max), before = levelOf(S[key] || 0);
     if ((S[key] || 0) >= cap) { if (!this.capped) { this.capped = true; this.toast(this.tier < TIERS.length ? `${stat === 'str' ? 'STRENGTH' : 'STAMINA'} ${T.max}: THE MOST A ${T.name} MEMBERSHIP GIVES. UPGRADE AT THE DESK` : 'YOU ARE AS STRONG AS ANYONE GETS', 2.4); } return; }
-    S[key] = Math.min(cap, (S[key] || 0) + n * T.rate); const after = levelOf(S[key]);
+    S[key] = Math.min(cap, (S[key] || 0) + n * T.rate * (this.env.trainK ? this.env.trainK() : 1)); const after = levelOf(S[key]);          // (trainK: what you have drunk, life.js)
     if (after > before) {
       this.env.save && this.env.save();
       const what = stat === 'str' ? 'STRENGTH' : 'STAMINA';

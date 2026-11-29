@@ -23,7 +23,7 @@ const defaults = {
   camera: 0,
   touchSteer: 'buttons', // buttons | tilt
   color: 'pearl',
-  outfit: 'agent',       // which person you play (see people.js)
+  outfit: 'tee',         // which person you play (see people.js): you start as an ordinary person, in casual clothes
   bests: {},
   found: [],            // secret places you've discovered (shown on the map)
   wheel: null,          // learned steering wheel / pedal mapping
@@ -41,6 +41,9 @@ catch (e) { data = { ...defaults }; }
 if (data.todV !== 2) { data.tod = 'golden'; data.todV = 2; }
 // The new city is finished: everyone starts there once (the CLASSIC CITY button on the main menu goes back to the grid), then their choice sticks.
 if (data.cityV !== 2) { data.city = 'new'; data.cityV = 2; }
+// A life of your own (life.js): you start as an ordinary person, with about what someone on an average wage has saved, in casual clothes rather than a
+// suit. Applied once to a game that has not made any money yet (one that has keeps what it has).
+if (data.lifeV !== 1) { if (!(data.cash > 0) && !data.heists && !data.garage) data.cash = 4200; if (data.outfit === 'agent') data.outfit = 'tee'; data.lifeV = 1; }
 export const settings = data;
 export function save() {
   try { localStorage.setItem(KEY, JSON.stringify(settings)); } catch (e) { /* storage blocked */ }
