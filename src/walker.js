@@ -4,7 +4,7 @@
 import * as THREE from 'three';
 import { onRoof, clampRoof, toWorld } from './roofs.js';
 import { blobTex } from './textures.js';
-import { animate, buildRig, PERSON_H, exercisePose } from './person.js';
+import { animate, buildRig, PERSON_H, exercisePose, getOutPose, drawWeight } from './person.js';
 import { makeSmoothFigure } from './figure.js';
 import { loadPerson, personKey, COPS, PEDS } from './people.js';
 import { Mocap } from './mocap.js';
@@ -71,13 +71,49 @@ export class Walker {
   // Stand somewhere, facing a way.
   place(x, z, h) {
     const R = this.roof; if (R && !onRoof(R, x, z, 3)) this.roof = null;          // (put somewhere off the roof: back in the street)
-    this.climbY = null;
+    this.climbY = null; this.out = null;
     this.x = this.px = x; this.z = this.pz = z; this.h = h; this.vx = this.vz = this.vy = 0; this.speed = 0; this.crouch = 0; this.crouching = false; this.down = 0; this.downT = 0;
     if (this.body) { this.body.ragOn = false; this.body.act = null; this.body.old = null; this.body.snapW = 0; this.body.dead = false; }
     this.y = this.gnd(x, z).y; this.grounded = true; this.air = 0; this.phase = 0;
     this.show(true); this.pose(0);
   }
-  show(v) { this.active = v; this.mesh.visible = v; this.blob.visible = v; }
+  show(v) { this.active = v; this.mesh.visible = v; this.blob.visible = v; if (!v) this.out = null; }
+
+  // ---- Getting out (main.js: leaveCar, leaveCraft) ---------------------------------------------------------------------------------------------
+  // Seen doing it, not put down beside it: o: { kind ('car' | 'bike' | 'heli' | 'plane'), seat: { x, y, z } (the hips, seated, in the world), h (the way
+  // the seat faces), side: { x, z } (out of the door, level), floor (the height the feet stand on to get up: the road, or the cabin floor), slide (how
+  // far across the seat first, towards the door), fz (how far out the feet go down), drop: { v, vy } (from a cabin: the hop down to the ground) }.
+  // A car: round to face the door with the legs swung out (0.5 s), up and out over the feet (0.6 s), a step away (0.4 s). The motorbike: the left foot
+  // down, the right leg up and back over the seat, a step away. A helicopter or a plane: round, up in the doorway, and a hop down to the ground.
+  getOut(o) {
+    const bike = o.kind === 'bike', cabin = !!o.drop;
+    this.place(o.seat.x, o.seat.z, o.h); this.out = Object.assign({ t: 0, turnT: bike ? 0.4 : 0.5, standT: bike ? 0.75 : 0.62, stepT: cabin ? 0 : 0.42, slide: 0, fz: 0.52 }, o);
+    const O = this.out; O.hy = clamp(o.seat.y - o.floor, 0.3, 1.0); O.h1 = bike ? o.h : Math.atan2(o.side.x, o.side.z);
+    O.P = { kind: o.kind, a: 0, u: 0, hy: O.hy, fz: O.fz, t: 0 }; O.w = 1;
+    this.y = o.floor; this.grounded = true; this.noClip = true; this.outStep(0);
+  }
+  get gettingOut() { return !!this.out; }
+  outStep(dt) {
+    const O = this.out, P = O.P; O.t += dt; this.t += dt; P.t = this.t; this.px = this.x; this.pz = this.z;
+    const T1 = O.turnT, T2 = T1 + O.standT, bike = O.kind === 'bike';
+    const a = clamp(O.t / T1, 0, 1), u = clamp((O.t - T1) / O.standT, 0, 1), s = O.stepT > 0 ? clamp((O.t - T2) / O.stepT, 0, 1) : 0;
+    const ea = a * a * (3 - 2 * a), eu = u * u * (3 - 2 * u);
+    P.a = a; P.u = u;
+    // Turned round to the door (the bike: still facing ahead); slid across towards it; then the hips come out over the feet (and a step on).
+    this.h = O.h + wrapAngle(O.h1 - O.h) * ea;
+    const across = O.slide * ea + (bike ? 0.5 * eu : O.fz * eu) + (s > 0 ? 0.45 * s : 0);
+    this.x = O.seat.x + O.side.x * across; this.z = O.seat.z + O.side.z * across; this.y = O.floor;
+    if (s > 0) { this.speed = 1.1 * Math.sin(Math.PI * Math.min(1, s * 1.1)) + 0.15; this.phase += this.speed * dt / (Mocap.ready ? Mocap.strideAt(Math.max(0.3, this.speed)) : 1.35) * Math.PI * 2; }
+    else this.speed = 0;
+    this.vs = this.speed; this.vx = this.vz = this.vy = 0; this.down = 0; this.crouch = 0; this.air = 0;
+    O.w = 1 - (s > 0 ? clamp(s / 0.45, 0, 1) : 0);                      // (the recorded walk takes over for the step away)
+    if (O.t >= T2 + O.stepT) {
+      this.out = null; this.noClip = false; this.speed = 0;
+      if (O.drop) { const d = O.drop; this.vx = O.side.x * d.v; this.vz = O.side.z * d.v; this.vy = d.vy; this.grounded = false; this.hop = 0.9; }
+      else { this.vx = O.side.x * 0.4; this.vz = O.side.z * 0.4; }
+    }
+    this.pose(dt);
+  }
 
   // Knocked flat: flung along (vx, vz) (m/s) and down for a moment (downT; the callers set it very long for someone who is dead). A real person goes limp
   // (the ragdoll: body.js) and gets up with a recorded get-up; o: { vy (upwards), at: where the push lands ('legs' for a car, 'head' for a punch, 'chest',
@@ -133,7 +169,9 @@ export class Walker {
   update(dt, f, camYaw, obstacles) {
     if (!this.active) return;
     if (this.body && this.body.ragOn) { this.ragUpdate(dt); return; }
+    if (this.out) { this.outStep(dt); return; }
     this.t += dt; this.px = this.x; this.pz = this.z;
+    if (this.hop > 0) { this.hop -= dt; if (this.grounded) this.hop = 0; else f = NOMOVE; }         // (hopping down out of a cabin: no steering in the air)
     const knocked = this.downT > 0; if (knocked) this.downT -= dt;
     // A recorded move that takes over (a blow, getting up): no walking, and the body goes where the move takes it.
     const act = this.body && this.body.act, held = !!(act && act.lock);
@@ -141,8 +179,9 @@ export class Walker {
     if (act && /^getup/.test(act.name)) this.down = clamp(1 - act.t / act.c.dur * 1.35, 0, 1);
     if (!(act && /^getup/.test(act.name))) this.down = damp(this.down, knocked ? 1 : 0, knocked ? 14 : 5, dt);
     let mx = knocked ? 0 : f.mx, my = knocked ? 0 : f.my; const mag = Math.min(1, Math.hypot(mx, my));
-    // Crouch toggles on while held.
+    // Crouch toggles on while held. (Landing from a drop: the knees take it, a dip for a moment.)
     this.crouching = !!f.crouch && !knocked; this.crouch = damp(this.crouch, this.crouching ? 1 : 0, 10, dt);
+    if (this.landK > 0) { this.landK = Math.max(0, this.landK - dt * 3); this.crouch = Math.max(this.crouch, Math.sin(Math.PI * (1 - this.landK)) * 0.55 * this.landA); }
     const armed = !!this.arms && this.arms.draw > 0.5, aiming = armed && this.faceYaw != null, striking = (!!this.melee || held) && this.meleeYaw != null && !aiming;      // (with a gun up you face where it points, and you cannot sprint)
     const sprint = !!f.sprint && !this.crouching && mag > 0.1 && !aiming && !striking;
     // The speed asked for: an analogue stick walks gently and runs fully; the keyboard is a jog; Shift sprints.
@@ -177,7 +216,7 @@ export class Walker {
       if (this.y > gy.y + 0.35) { this.grounded = false; this.vy = 0; }
     } else {
       this.vy -= GRAV * dt; this.y += this.vy * dt;
-      if (this.y <= gy.y && this.vy <= 0) { this.y = gy.y; this.vy = 0; this.grounded = true; if (this.onStep) this.onStep(0.9, this.kind); if (knocked) this.vx *= 0.5; }
+      if (this.y <= gy.y && this.vy <= 0) { if (this.vy < -4.5) { this.landK = 1; this.landA = clamp((-this.vy - 4.5) / 5, 0.3, 1); } this.y = gy.y; this.vy = 0; this.grounded = true; if (this.onStep) this.onStep(0.9, this.kind); if (knocked) this.vx *= 0.5; }
     }
     if (this.grounded) this.air = damp(this.air, 0, 18, dt); else { const a = clamp(Math.abs(this.vy) / 5, 0.45, 1); this.air = this.vy > 0 ? -a : a; }
     // Animation.
@@ -196,7 +235,9 @@ export class Walker {
     this.mesh.position.set(this.x, this.y + dn * 0.13, this.z); this.mesh.rotation.set(0, this.h, 0);
     if (body && (body.ragOn || body.snapW > 0)) this.mesh.updateMatrixWorld(true);
     if (body && body.ragOn) { body.ragApply(); this.person.updateFace(dt); this.footLift = 0; this.blobAt(); return; }
-    animate(B, { phase: this.phase, speed: this.speed, run: this.run, crouch: this.crouch, air: this.air, t: this.t, turn: this.turn, down: dn, look: this.look, weapon: armed ? this.arms : null, melee: this.melee, hands: this.hands });
+    const out = this.out;
+    if (out) getOutPose(B, out.P);
+    else animate(B, { phase: this.phase, speed: this.speed, run: this.run, crouch: this.crouch, air: this.air, t: this.t, turn: this.turn, down: dn, look: this.look, weapon: armed ? this.arms : null, melee: this.melee, hands: this.hands });
     if (this.person) {
       const lnch = armed && this.arms.cfg.launcher;                                                  // (a pistol grip has a trigger finger lying along the guard; a launcher's grip is fully closed)
       const act = body && body.act, punching = !!(act && FISTS.test(act.name));
@@ -204,7 +245,7 @@ export class Walker {
       const fist = Math.max(this.melee && !this.melee.blade && this.melee.kind !== 'kick' ? this.mw : 0, this.fists);
       this.person.grip('R', Math.max(armed ? 1 : 0, fist), armed && !lnch ? 0.38 : 1); this.person.grip('L', Math.max(armed && !this.arms.cfg.one ? 1 : 0, fist));
       // Recorded walking, running and standing; the stick skeleton takes over the legs when crouching, in the air or knocked down, and the arms and spine with a gun up.
-      const air = Math.abs(this.air), wk = armed ? this.arms.draw * (1 - air * 0.85) * (1 - dn) : 0;
+      const air = Math.abs(this.air), wk = armed ? drawWeight(this.arms) * (1 - air * 0.85) * (1 - dn) : 0;
       this.mw = damp(this.mw, this.melee ? 1 : 0, this.melee ? 22 : 12, dt || 1 / 60); const kick = this.melee && this.melee.kind === 'kick' ? this.mw : 0;
       if (this.ex) {                                                                               // on a machine, a bench, a bike, a seat: the whole figure set by the exercise
         exercisePose(B, this.ex); this.person.grip('L', this.ex.kind === 'sit' || this.ex.kind === 'sofa' ? 0.2 : 1); this.person.grip('R', this.ex.kind === 'sit' || this.ex.kind === 'sofa' ? 0.2 : 1);
@@ -220,14 +261,15 @@ export class Walker {
         for (const [side, c] of [['L', cl], ['R', cr]]) { const sh = B['shoulder' + side], el = B['elbow' + side]; sh.rotation.set(-0.12 - 0.15 * c, 0, side === 'L' ? -0.12 : 0.12); el.rotation.set(-(0.25 + 2.15 * c), 0, 0); B['wrist' + side].rotation.set(-0.2 * c, 0, 0); }
         this.person.grip('L', 1); this.person.grip('R', 1);
       }
-      const pLegs = clamp(this.crouch * 1.3 + air * 1.3 + dn * 3 + kick, 0, 1), pUpper = clamp(wk + air * 1.3 + dn * 3 + this.crouch * 0.9 + this.mw + this.hands * 1.5 + (this.lift != null ? 1 : 0), 0, 1);
+      let pLegs = clamp(this.crouch * 1.3 + air * 1.3 + dn * 3 + kick, 0, 1), pUpper = clamp(wk + air * 1.3 + dn * 3 + this.crouch * 0.9 + this.mw + this.hands * 1.5 + (this.lift != null ? 1 : 0), 0, 1);
+      if (out) { pLegs = pUpper = out.w; this.person.grip('L', 0.25); this.person.grip('R', 0.25); }
       const o = { speed: this.vs || 0, phase: this.phase / (Math.PI * 2), t: this.t, pLegs, pUpper };
       if (body) body.pose(B, o, dt); else this.person.poseMocap(B, o);
       this.person.updateFace(dt);
     }
     // Feet on a slope or a kerb: if either ankle would sink into the ground, the whole body is lifted by that much (smoothed).
     const lying = body && body.act && /^getup/.test(body.act.name);
-    if (this.person && this.grounded && this.down < 0.1 && dt > 0 && !lying) {
+    if (this.person && this.grounded && this.down < 0.1 && dt > 0 && !lying && !(out && out.w > 0.5)) {
       this.mesh.updateMatrixWorld(true); let lift = 0;
       for (const n of ['Bip01_L_Foot', 'Bip01_R_Foot']) { this.person.worldPos(n, _fp); lift = Math.max(lift, this.gnd(_fp.x, _fp.z).y + this.person.ankleH - 0.025 - _fp.y); }
       this.footLift = damp(this.footLift || 0, clamp(lift, 0, 0.35), lift > (this.footLift || 0) ? 28 : 7, dt);

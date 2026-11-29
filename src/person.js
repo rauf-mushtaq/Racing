@@ -214,9 +214,18 @@ export function reloadKeys(kind, t, R = RL) {
   return e;
 }
 
+// ---- Drawing and putting away -------------------------------------------------------------------------------------------------------------------
+// With W.holster ('hip': a pistol or a knife at the right hip; 'back': a long gun slung across the back), W.draw runs evenly 0..1 over the draw: the right
+// hand goes down to the holster (or up over the right shoulder) and takes hold (to about 0.35), pulls the gun out (muzzle down, or up), and brings it up
+// and round to the ready (or the aim) by 1, the left hand coming across to it at the end. Putting it away runs the same backwards.
+export const HOLSTER = { hip: new THREE.Vector3(-0.215, -0.05, 0.03), back: new THREE.Vector3(-0.13, 0.6, -0.17) };
+const GRAB = 0.35;
+export function drawWeight(W) { return W.holster ? ease(clamp(W.draw / 0.22, 0, 1)) : W.draw; }
+function drawPath(W) { return W.holster && W.draw < 0.999 ? W.draw : 1; }
 // W: { draw, aimK, pitch (up +), recoil, reload (0..1), kind, cfg: { rx, ry, rz (right palm: to the right, up, forward, in the aim frame), lx, ly, lz (left palm, from the right one), one }, out: filled in }
 function aimArms(B, W, k) {
   const cfg = W.cfg, rel = W.reload > 0 && W.kind && W.kind !== 'knife' ? reloadKeys(W.kind, W.reload) : 0, R = RL, low = (1 - W.aimK) * (1 - rel);
+  const dp = drawPath(W), hol = dp < 1 ? HOLSTER[W.holster] || HOLSTER.hip : null, out = hol ? sm(dp, GRAB, 1) : 1, back = W.holster === 'back';
   // The gun's direction: aimed along the crosshair, or (ready, not aimed) angled down across the belt; reloading, brought in and tipped.
   const pAim = W.pitch + W.recoil * 0.05, pLow = -0.5, pRel = -0.15 + (rel ? R.tilt : 0);
   _Q1.setFromAxisAngle(_bx.set(1, 0, 0), -pAim); _Q2.setFromAxisAngle(_bx.set(1, 0, 0), -pLow);
@@ -228,6 +237,14 @@ function aimArms(B, W, k) {
   _palmR.copy(_o0).addScaledVector(_right, cfg.rx).addScaledVector(_up, cfg.ry).addScaledVector(_fwd, cfg.rz - W.recoil * (cfg.kick ?? 0.05));
   if (low > 0.001) { _palmL.set(-cfg.rx * 0.6, cfg.lowY ?? 0.2, cfg.lowZ ?? 0.3); _palmR.lerp(_palmL, low); }
   if (rel) { _palmL.set(-0.06, J.shoulderY - 0.17 + R.bump * 0.015, 0.3 - R.pull); _palmR.lerp(_palmL, rel); }
+  let kL = 1;
+  if (hol) {
+    // Out of the holster: from the hip (muzzle down) or the back (muzzle up), forward and up round an arc to where it is held.
+    _Q2.setFromAxisAngle(_bx.set(1, 0, 0), back ? -1.25 : 1.45).premultiply(_bQ.setFromAxisAngle(_by.set(0, 1, 0), back ? -0.5 : 0.15)); _Q1.slerp(_Q2, 1 - sm(dp, GRAB + 0.05, 0.85));
+    _right.set(-1, 0, 0).applyQuaternion(_Q1); _up.set(0, 1, 0).applyQuaternion(_Q1); _fwd.set(0, 0, 1).applyQuaternion(_Q1);
+    _palmL.copy(hol).lerp(_palmR, out); _palmL.z += Math.sin(Math.PI * out) * (back ? 0.12 : 0.16); _palmL.y += Math.sin(Math.PI * out) * (back ? 0.06 : 0.02);
+    _palmR.copy(_palmL); kL = sm(dp, 0.62, 1);
+  }
   _palmL.copy(_palmR).addScaledVector(_right, cfg.lx).addScaledVector(_up, cfg.ly).addScaledVector(_fwd, cfg.lz);
   if (rel && R.leftK > 0.001) {                                                                     // the left hand off doing the reload
     if (R.leftChest) _o0.copy(R.left); else _o0.copy(_palmR).addScaledVector(_right, R.left.x).addScaledVector(_up, R.left.y).addScaledVector(_fwd, R.left.z);
@@ -238,8 +255,8 @@ function aimArms(B, W, k) {
   // The character's right arm is the stick figure's 'L' joint (it stands at -x); its left arm is 'R'.
   _T.copy(_palmR).addScaledVector(_fwd, -0.075); _pole.set(-0.5, -1, -0.15);
   solveArm(B, 'L', [-J.shoulderX, J.shoulderY, 0], 'elbowL', _T, _pole, k);
-  if (!cfg.one) { _T.copy(_palmL).addScaledVector(_fwd, -0.07); _pole.set(0.5, -1, -0.15); solveArm(B, 'R', [J.shoulderX, J.shoulderY, 0], 'elbowR', _T, _pole, k); }
-  B.wristL.rotation.set(-0.1, 0, 0); B.wristR.rotation.set(-0.1, 0, 0);
+  if (!cfg.one && kL > 0.001) { _T.copy(_palmL).addScaledVector(_fwd, -0.07); _pole.set(0.5, -1, -0.15); solveArm(B, 'R', [J.shoulderX, J.shoulderY, 0], 'elbowR', _T, _pole, k * kL); }
+  B.wristL.rotation.set(-0.1 - W.recoil * (cfg.kick ?? 0.05) * 2.2, 0, 0); B.wristR.rotation.set(-0.1, 0, 0);      // (the gun hand's wrist flips up with the shot)
 }
 
 // ---- Animation -----------------------------------------------------------------------------------------------------
@@ -261,10 +278,12 @@ export function animate(B, a) {
   B.torso.scale.set(1 + 0.006 * breathe * idle, 1, 1 + 0.012 * breathe * idle);
   B.head.rotation.set(-lean * 0.55 + Math.sin(t * 0.7) * 0.025 * idle, look - B.torso.rotation.y * 0.7 + Math.sin(t * 0.31) * 0.2 * idle * (1 - crouch), -B.torso.rotation.z * 0.6);
   // A weapon in hand: the chest turns to where the gun points, the head looks along it (the arms follow below).
-  const W = a.weapon, wk = W ? W.draw * (1 - Math.abs(air) * 0.85) * (1 - down) : 0;
+  // (Drawn from a holster (W.holster): the arm goes for it straight away, so its weight rises much faster than the draw; aimArms makes the path.)
+  const W = a.weapon, wk = W ? drawWeight(W) * (1 - Math.abs(air) * 0.85) * (1 - down) : 0;
   if (wk > 0.001) {
     B.torso.rotation.y = lerp(B.torso.rotation.y, W.twist - B.hips.rotation.y, wk * W.aimK);
-    B.torso.rotation.x += (-W.pitch * 0.38 - 0.03) * wk;
+    B.torso.rotation.x += (-W.pitch * 0.38 - 0.03) * wk - W.recoil * (W.cfg.kick ?? 0.05) * 0.9 * wk;      // (each shot jolts the shoulders back a little)
+    B.torso.rotation.z += W.recoil * (W.cfg.kick ?? 0.05) * 0.35 * wk;
     B.head.rotation.y = lerp(B.head.rotation.y, look, wk * 0.8); B.head.rotation.x = lerp(B.head.rotation.x, -W.pitch * 0.55 + 0.02, wk);
   }
   // Legs. (Crouching folds both: the thighs forward and the knees back by about the same, so the feet stay under the hips.)
@@ -401,12 +420,55 @@ export function seatedPose(B, o) {
 // of what is held: a bar), legs (set here: 1 the legs come from this pose, 0 from the walk cycle underneath) }.
 // Targets for the hands and feet are given in the hips' frame: x to the figure's left, y up, z forward (the hips stand at the origin).
 const _hv = new THREE.Vector3(), _tq = new THREE.Quaternion(), _pl = new THREE.Vector3();
-function handTo(B, side, x, y, z, px = 0, py = -1, pz = -0.2, torsoFrame = false) {          // side 'L' is the character's right arm (at -x)
+function handTo(B, side, x, y, z, px = 0, py = -1, pz = -0.2, torsoFrame = false, k = 1) {          // side 'L' is the character's right arm (at -x)
   _hv.set(x, y, z);
   if (!torsoFrame) { _hv.y -= 0.02; _tq.copy(B.torso.quaternion).invert(); _hv.applyQuaternion(_tq); }
   _pl.set(side === 'L' ? -Math.abs(px) - 0.4 : Math.abs(px) + 0.4, py, pz);
-  solveArm(B, side, [side === 'L' ? -J.shoulderX : J.shoulderX, J.shoulderY, 0], 'elbow' + side, _hv, _pl, 1);
-  B['wrist' + side].rotation.set(-0.1, 0, 0);
+  solveArm(B, side, [side === 'L' ? -J.shoulderX : J.shoulderX, J.shoulderY, 0], 'elbow' + side, _hv, _pl, k);
+  if (k >= 0.999) B['wrist' + side].rotation.set(-0.1, 0, 0);
+}
+
+// ---- Getting out: of a car, a helicopter or a plane, off the motorbike -----------------------------------------------------------------------
+// The whole stick figure for one moment of climbing out (walker.js moves the figure as a whole: round to face the door, then up and out over the feet).
+// e: { kind ('car' | 'bike' | 'heli' | 'plane'), a (0..1: turned to the door, the legs swung out over the sill and the feet put down; on the bike, the
+// left foot put down on the ground), u (0..1: stood up; on the bike, the right leg brought up and back over the seat), hy (the hips' height above where
+// the feet will stand, seated), fz (how far out in front of the hips the feet are put down), t }
+export function getOutPose(B, e) {
+  const a = e.a, u = e.u, eu = ease(u), t = e.t || 0, breathe = Math.sin(t * 1.9) * 0.01;
+  B.root.rotation.set(0, 0, 0); B.hips.rotation.set(0, 0, 0); B.torso.scale.set(1, 1, 1); B.torso.rotation.set(0, 0, 0); B.head.rotation.set(0, 0, 0);
+  for (const n of ['L', 'R']) for (const j of ['hipJ', 'knee', 'ankle', 'shoulder', 'elbow', 'wrist']) B[j + n].rotation.set(0, 0, 0);
+  const hy = lerp(e.hy, J.hipY, eu), gy = -hy + 0.09; B.hips.position.set(0, hy, 0);
+  if (e.kind === 'bike') {
+    // The left foot (the stick figure's 'R' leg) comes off its peg and down to the ground beside the bike; the right leg (the stick 'L') stays on its
+    // peg, then lifts up and back over the seat (the knee bent, the foot kept high) as the hips come across onto the left foot, and comes down beside it.
+    const v = sm(u, 0.05, 0.9), up = Math.sin(Math.PI * v);
+    const lz = lerp(0.06, 0.04, a), ly = lerp(-0.5, -e.hy + 0.09, a) + Math.sin(Math.PI * a) * 0.06;
+    footTo(B, 'R', lz, u > 0 ? gy : ly, lerp(lerp(0.2, 0.34, a), 0.05, eu));
+    footTo(B, 'L', lerp(0.06, 0.02, v) - up * 0.34, lerp(-0.5, gy, v) + up * 0.42, lerp(0.2, 0.05, v) + up * 0.1, up * 0.4);
+    B.torso.rotation.set(0.42 * (1 - eu) + 0.22 * up + breathe, 0, -0.12 * a * (1 - eu)); B.head.rotation.set(-0.32 * (1 - eu) - 0.1 * up, 0, 0.1 * a * (1 - eu));
+    // The hands: on the bars, then let go as the leg comes over (the left one last).
+    for (const [s, k0] of [['L', 0.55], ['R', 0.85]]) { const off = sm(u, k0 - 0.4, k0); sw(B['shoulder' + s], lerp(0.75, 0.08, off)); B['elbow' + s].rotation.x = -lerp(0.55, 0.2, off); B['shoulder' + s].rotation.z = (s === 'L' ? -1 : 1) * 0.08; }
+    return;
+  }
+  // Seated: the feet on the pedals (or the floor), ahead and a little up; swung round, out over the sill and down on the ground (one after the other);
+  // then they stay where they are put as the hips come up and forward over them.
+  const pedZ = 0.5, pedY = -0.3;
+  const fz = lerp(e.fz, 0.04, eu);
+  for (const [s, a0, a1, dz] of [['R', 0, 0.7, 0], ['L', 0.3, 1, 0.04]]) {
+    const k = sm(a, a0, a1), lift = Math.sin(Math.PI * k) * 0.14;
+    const z = u > 0 ? fz + dz * (1 - eu) : lerp(pedZ, e.fz + dz, k), y = u > 0 ? gy : lerp(pedY, -e.hy + 0.09, k) + lift;
+    footTo(B, s, z, y, 0.07);
+  }
+  // The body: leaning forward to get the weight over the feet, and up.
+  const push = Math.sin(Math.PI * Math.min(1, eu * 1.15));
+  B.torso.rotation.set(-0.08 * (1 - eu) + 0.62 * push + breathe, 0, 0); B.head.rotation.set(0.1 * (1 - eu) - 0.45 * push, 0, 0);
+  // The hands: off the wheel onto the thighs as the legs swing out, then pushing down on them to stand, then hanging.
+  for (const s of ['L', 'R']) { sw(B['shoulder' + s], lerp(0.5, 0.3, a) * (1 - eu) + 0.06); B['elbow' + s].rotation.x = -lerp(0.9, 0.35, a) * (1 - eu) - 0.12; B['shoulder' + s].rotation.z = (s === 'L' ? -1 : 1) * 0.06; }
+  const kh = sm(a, 0.35, 1) * (1 - sm(u, 0.45, 0.85));
+  if (kh > 0.01) for (const s of ['L', 'R']) {
+    const th = -B['hipJ' + s].rotation.x, x = (s === 'L' ? -1 : 1) * (J.hipX + 0.03);
+    handTo(B, s, x, -Math.cos(th) * J.thigh * 0.8 + 0.06, Math.sin(th) * J.thigh * 0.8 - 0.02, 0.3, -1, 0.2, false, kh);
+  }
 }
 function footTo(B, side, z, y, spread = 0, toe = 0) {                                        // the ankle to (z, y) in the leg's plane; the knee forward, the foot level
   const L1 = J.thigh, L2 = J.shin, fy = y + 0.02, d = clamp(Math.hypot(z, fy), 0.12, L1 + L2 - 0.002);

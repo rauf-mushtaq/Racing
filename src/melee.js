@@ -9,19 +9,24 @@ import { clamp, lerp, wrapAngle } from './util.js';
 
 // clip: the recorded move it plays (moves.js: real boxers' and fighters' motion), at `rate` times its speed; the blow lands at the clip's own moment of impact.
 // (Without the real person or the moves, the old swing worked out in code is used: `dur` and `hit` are for that.) Fists go jab, cross, hook, then a big
-// haymaker that puts people down, as long as you keep pressing; kicks go a street kick, then a high roundhouse.
+// haymaker that puts people down, as long as you keep pressing (a right to the body before the hook); kicks go a street kick, a high roundhouse, a side
+// kick, a karate front kick, then a kick with the other foot.
 export const MOVES = {
   jab:      { clip: 'jab', rate: 1.35, dur: 0.30, hit: 0.40, reach: 1.30, arc: 0.95, dmg: 9, knock: 0, hand: 'left', sound: 0.34, tired: 0.05 },
   cross:    { clip: 'cross', rate: 1.3, dur: 0.36, hit: 0.42, reach: 1.40, arc: 0.95, dmg: 15, knock: 0.4, hand: 'right', sound: 0.5, tired: 0.08 },
   hook:     { clip: 'hook', rate: 1.25, dur: 0.40, hit: 0.45, reach: 1.45, arc: 1.05, dmg: 18, knock: 0.6, hand: 'right', sound: 0.55, tired: 0.1, as: 'cross' },
   haymaker: { clip: 'haymaker', rate: 1.2, dur: 0.5, hit: 0.5, reach: 1.5, arc: 1.0, dmg: 26, knock: 1, hand: 'right', sound: 0.7, tired: 0.25, as: 'cross' },
+  body:     { clip: 'body', rate: 1.3, dur: 0.36, hit: 0.42, reach: 1.25, arc: 0.95, dmg: 16, knock: 0.3, hand: 'right', sound: 0.5, tired: 0.08, as: 'cross' },
   kick:     { clip: 'kick', rate: 1.25, dur: 0.58, hit: 0.46, reach: 1.75, arc: 0.85, dmg: 24, knock: 1, hand: null, sound: 0.7, tired: 0.2 },
   roundhouse: { clip: 'roundhouse', rate: 1.2, dur: 0.6, hit: 0.46, reach: 1.9, arc: 1.1, dmg: 30, knock: 1, hand: null, sound: 0.8, tired: 0.3, as: 'kick' },
+  frontkick:{ clip: 'frontkick', rate: 1.25, dur: 0.58, hit: 0.46, reach: 1.8, arc: 0.8, dmg: 26, knock: 1, hand: null, sound: 0.75, tired: 0.22, as: 'kick' },
+  kick_l:   { clip: 'kick_l', rate: 1.25, dur: 0.58, hit: 0.46, reach: 1.75, arc: 0.85, dmg: 24, knock: 1, hand: null, sound: 0.7, tired: 0.2, as: 'kick' },
   sidekick: { clip: 'sidekick', rate: 1.2, dur: 0.6, hit: 0.46, reach: 1.9, arc: 0.8, dmg: 28, knock: 1, hand: null, sound: 0.8, tired: 0.3, as: 'kick' },
   slash:    { dur: 0.40, hit: 0.40, reach: 1.55, arc: 1.15, dmg: 26, knock: 0, hand: 'right', sound: 0.4, tired: 0.04, blade: true },
   stab:     { dur: 0.36, hit: 0.42, reach: 1.75, arc: 0.6, dmg: 42, knock: 0.2, hand: 'right', sound: 0.4, tired: 0.06, blade: true },
 };
-const NEXT = { jab: 'cross', cross: 'hook', hook: 'haymaker', haymaker: 'jab', kick: 'roundhouse', roundhouse: 'sidekick', sidekick: 'kick', slash: 'stab', stab: 'slash' };
+// (Fists: jab, cross, a right to the body, a hook, then the haymaker. Feet: a street kick, a roundhouse, a side kick, a front kick, the other foot.)
+const NEXT = { jab: 'cross', cross: 'body', body: 'hook', hook: 'haymaker', haymaker: 'jab', kick: 'roundhouse', roundhouse: 'sidekick', sidekick: 'frontkick', frontkick: 'kick_l', kick_l: 'kick', slash: 'stab', stab: 'slash' };
 
 export class Melee {
   // env: { walker, camera yaw (yaw()), peds, officers (list + damage), audio, hud, fx, crime (kind), shake, targets (extra: () => array), active () }
@@ -33,14 +38,14 @@ export class Melee {
   get busy() { return !!this.move; }
   // Ask for a blow. `style` is 'fist' (the arms, in turn) or 'knife'. A blow asked for in the last part of the one in progress is kept and thrown next.
   attack(style) {
-    const w = this.env.walker; if (!w.active || w.down > 0.3 || w.air) return false;
+    const w = this.env.walker; if (!w.active || w.down > 0.3 || w.air || w.out) return false;
     if (this.move) { if (this.t > (this.clip ? 0.12 : this.move.dur * 0.5)) this.queued = style; return false; }
     if (this.cool > 0) return false;
     if (this.comboT <= 0) this.next[style] = style === 'knife' ? 'slash' : 'jab';                // (a fresh start after a pause)
     const kind = this.next[style]; this.begin(kind, style); return true;
   }
   kick() {
-    const w = this.env.walker; if (!w.active || w.down > 0.3 || w.air) return false;
+    const w = this.env.walker; if (!w.active || w.down > 0.3 || w.air || w.out) return false;
     if (this.move) { if (this.t > (this.clip ? 0.12 : this.move.dur * 0.5)) this.queued = 'kick'; return false; }
     if (this.cool > 0) return false;
     if (this.comboT <= 0) this.next.kick = 'kick';
@@ -48,7 +53,7 @@ export class Melee {
   }
   begin(kind, style) {
     const w = this.env.walker;
-    if (!MOVES[kind].clip || !(w.body && w.body.ready(MOVES[kind].clip))) kind = MOVES[kind].as || (kind === 'hook' || kind === 'haymaker' ? 'cross' : kind === 'roundhouse' || kind === 'sidekick' ? 'kick' : kind);   // (the old swings: there is no hook or roundhouse among them)
+    if (!MOVES[kind].clip || !(w.body && w.body.ready(MOVES[kind].clip))) kind = MOVES[kind].as || (kind === 'hook' || kind === 'haymaker' ? 'cross' : kind === 'roundhouse' || kind === 'sidekick' || kind === 'frontkick' || kind === 'kick_l' ? 'kick' : kind === 'body' ? 'cross' : kind);   // (the old swings: there is no hook or roundhouse among them)
     const m = MOVES[kind];
     this.move = m; this.kind = kind; this.style = style; this.t = 0; this.done = false; this.swung++;
     this.next[style] = NEXT[kind] || kind;

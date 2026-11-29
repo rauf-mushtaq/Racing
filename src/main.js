@@ -1,5 +1,6 @@
 // Sunset City: start-up, the game loop, cameras, menus and races.
 import * as THREE from 'three';
+import { Mocap } from './mocap.js';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
@@ -655,7 +656,9 @@ function leaveCraft(force) {
   game.craft = null; game.craftRide = null; craftButtons(false); beginBlend();
   // Landed on a roof: out onto it (any flat roof can be walked on, with a way down; roofs.js).
   { const R = sp.y > groundAt(sp.x, sp.z).y + 2.5 ? roofAt(sp.x, sp.z) : null; walker.roof = R; if (R) [sp.x, sp.z] = clampRoof(R, sp.x, sp.z, 0.4); }
-  walker.place(sp.x, sp.z, c.h); walker.show(true); footCam.reset(c.h); audio.door();
+  walker.place(sp.x, sp.z, c.h); walker.show(true);
+  if (!force && c.ud.noRider) climbOut(c.kind === 'heli' ? 'heli' : 'plane', c.mesh, c.x, c.z, c.h);       // (climbing down out of the helicopter or a plane: seen)
+  footCam.reset(c.h); audio.door();
   if (seated) seated.mount(carMesh);
   game.onFoot = true; game.head = null; setState('free');
   return true;
@@ -831,7 +834,7 @@ function takeCar(T) {
       if (game.chaseOn && game.wanted) { police.lose('NOBODY SAW YOU TAKE IT: THEY HAVE LOST YOU'); return; }
       setTimeout(() => hud.toast('NOBODY SAW YOU TAKE IT', 1.6), 1300); return;
     }
-    const seen = what === 'traffic' || witness || (police.active && police.cops.some(c => !c.wreck && police.canSee(c.x, c.z, at.x, at.z, 80)));
+    const seen = what === 'traffic' || witness || !!patrolWitness(at, 90) || (police.active && police.cops.some(c => !c.wreck && police.canSee(c.x, c.z, at.x, at.z, 80)));
     peds.scare(at.x, at.z, what === 'traffic' ? 30 : 12, 5);
     if (seen) carCrime(what === 'traffic' ? 'jack' : 'theft');
     else setTimeout(() => hud.toast('NOBODY SAW YOU', 1.3), 1300);
@@ -872,9 +875,45 @@ function updateLeft() {
 function leaveCar(force) {
   if (game.onFoot || game.state !== 'free') return false;
   if (car.speed > 7 && !force) { hud.toast('SLOW DOWN FIRST', 1.1); return false; }
-  const sp = exitSpot(); beginBlend();
-  walker.place(sp.x, sp.z, car.h); footCam.reset(car.h); audio.door();
+  const sp = exitSpot(); beginBlend(); audio.door();
+  const bike = !!carMesh.userData.bike, moving = car.speed > 2.5 && !force;
+  if (moving || !climbOut(bike ? 'bike' : 'car', carMesh, car.x, car.z, car.h)) {
+    walker.place(sp.x, sp.z, car.h);
+    if (moving) { const v = car.worldVel(); walker.knockDown(v[0] * 0.75, v[1] * 0.75, { at: 'legs' }); hud.toast('YOU JUMPED OUT', 1.0); }          // (out of a moving car: you hit the road and roll)
+  }
+  footCam.reset(walker.out ? walker.out.h1 : car.h);
   game.onFoot = true; game.head = null; setState('free');
+  return true;
+}
+// ---- Getting out, seen (walker.getOut) ------------------------------------------------------------------------------------------------------
+// Where the hips are in the seat (the seated driver's, or the cockpit's seat; a helicopter or a plane has only the eye: the seat is under it), which side
+// the door is (the side the seat is on; the motorbike, the left), and whether there is room to get out there (else the other side, sliding across).
+const _sx = new THREE.Vector3(), _ey = new THREE.Vector3(0, -0.73, 0.09), _ray = new THREE.Raycaster(), _rv = new THREE.Vector3(), _rd = new THREE.Vector3();
+function roomAt(x, z) { queryColliders(x, z, 1.2, tmpQ); return !tmpQ.some(o => o.type === 'box' ? (x > o.x0 - 0.4 && x < o.x1 + 0.4 && z > o.z0 - 0.4 && z < o.z1 + 0.4) : Math.hypot(x - o.x, z - o.z) < o.r + 0.4); }
+function climbOut(kind, mesh, cx, cz, h) {
+  const ud = mesh && mesh.userData, cp = ud && ud.cockpit;
+  if (!cp || !walker.person || !Mocap.ready || walker.interior) return false;
+  const hip = cp.seat && cp.seat.hip ? _sx.copy(cp.seat.hip) : cp.eye ? _sx.copy(cp.eye).add(_ey) : null; if (!hip) return false;
+  const lx = hip.x; mesh.updateMatrixWorld(true); (ud.body || mesh).localToWorld(hip);
+  const L = [Math.cos(h), -Math.sin(h)], cabin = kind === 'heli' || kind === 'plane';
+  let side = kind === 'bike' || Math.abs(lx) < 0.1 || cabin ? 1 : Math.sign(lx);
+  const reach = () => (kind === 'bike' ? 0.95 : Math.abs(lx) + 1.1);                                   // (where you end up: the same either side)
+  const at = s => [cx + L[0] * s * reach(s), cz + L[1] * s * reach(s)];
+  if (!cabin && !roomAt(...at(side))) { side = -side; if (!roomAt(...at(side))) return false; }
+  const slide = kind === 'bike' ? 0 : cabin ? 0.18 : Math.sign(lx) === side || Math.abs(lx) < 0.1 ? 0.12 : Math.abs(lx) * 2 + 0.12;
+  const sx = L[0] * side, sz = L[1] * side, [fx, fz] = at(side);
+  const o = { kind, seat: { x: hip.x, y: hip.y, z: hip.z }, h, side: { x: sx, z: sz }, floor: walker.gnd(fx, fz).y, slide };
+  if (cabin) {
+    // A closed cabin: out of the door in its side (found by looking for the skin of the cabin from outside, at the height of the cabin floor and a bit),
+    // crouched in the doorway for a moment, then a hop down to the ground (or the roof).
+    const floor = hip.y - 0.46; _ray.set(_rv.set(hip.x + sx * 8, floor + 0.8, hip.z + sz * 8), _rd.set(-sx, 0, -sz)); _ray.far = 8;
+    const hit = _ray.intersectObject(mesh, true).find(i => i.object.visible && i.distance > 0.1); const wall = hit ? 8 - hit.distance : 1.3;
+    const dx = hip.x + sx * (wall + 0.3), dz = hip.z + sz * (wall + 0.3), g = walker.gnd(dx, dz).y, hgt = Math.max(0, floor - g);
+    walker.place(dx, dz, Math.atan2(sx, sz)); walker.show(true);
+    if (hgt > 0.25) { walker.y = floor; walker.grounded = false; walker.vy = 2.0; const tf = (2.0 + Math.sqrt(4 + 30 * hgt)) / 15, v = clamp(1.2 / tf, 1, 4); walker.vx = sx * v; walker.vz = sz * v; walker.hop = 0.9; walker.crouch = 0.9; }
+    return true;
+  }
+  walker.getOut(o); walker.show(true);
   return true;
 }
 input.on('use', () => {
@@ -1327,12 +1366,22 @@ function crime(amount, kind) {
   if ((game.clock || 0) < (game.noWanted || 0) && !game.stopOn) return;       // just got away: a few seconds of grace
   if (MINOR.has(kind)) report(kind); else startWanted(kind);
 }
-// A small crime: a patrol car is sent (or, if one is already coming, one more charge for it).
+// A small crime: a patrol car is sent (or, if one is already coming, one more charge for it). If a patrol car in the traffic saw it, it is that car,
+// from right where it is; otherwise someone has called it in and one comes from further off.
 function report(kind) {
   if (game.stopOn) { stop.add(kind); return; }
   if (game.chaseOn || jail.active) return;
-  const c = police.start(who(), traffic, { stop: true });
+  const at = who(), t = patrolWitness(at);
+  const c = police.start(at, traffic, { stop: true, from: t });
+  if (t) { traffic.release(t, at); setTimeout(() => hud.toast('A PATROL CAR SAW THAT', 1.6), 2900); }
   game.stopOn = true; stop.begin(kind, c); applyVolume();
+}
+// Patrol cars in the traffic (traffic.js): the nearest one that can see a spot (within r), or null.
+function patrolWitness(at, r = 120) { if (!traffic.patrolsNear) return null; for (const t of traffic.patrolsNear(at.x, at.z, r)) if (police.canSee(t.x, t.z, at.x, at.z, r)) return t; return null; }
+// In a chase, a patrol car in the traffic that sees you joins in (the radio has told them all).
+function joinPatrols() {
+  const at = who();
+  for (const t of traffic.patrolsNear(at.x, at.z, 170)) { if (police.cops.length >= 30) break; if (!police.canSee(t.x, t.z, at.x, at.z, 170)) continue; police.fromPatrol(t, at); traffic.release(t, at); hud.toast('ANOTHER PATROL CAR JOINS IN', 1.2); }
 }
 function endStop() { if (!game.stopOn) return; game.stopOn = false; if (stop.active && stop.state !== 'fled') stop.end(); police.stop(); audio.siren(0, 0); }
 // The stop went wrong (stop.js): the patrol car calls everyone, and it is a chase.
@@ -1499,7 +1548,9 @@ function startWanted(kind, stars) {
   game.chaseOn = true; game.wanted = true; game.gadgets = true; applyAids();      // (the car's hidden guns, missiles, bombs, oil, smoke and armour are live while the police are after you)
   const ghost = story && story.perk('ghost');
   if (ghost && kind === 'robbery' && (stars || 1) > 1) stars = stars - 1;                         // (a Saint: one star less)
-  police.start(who(), traffic, { heat: kind === 'robbery' || kind === 'story' ? (stars || 1) + 0.2 : kind === 'gun' ? 1.6 : kind === 'kill' ? 2.2 : kind === 'copcar' ? 1.9 : 1.2, near: kind === 'robbery' || kind === 'story' ? 2 + (stars || 1) : 4, hide: HIDE_CITY * (ghost ? 0.5 : 1) });
+  const join = traffic.patrolsNear ? traffic.patrolsNear(who().x, who().z, 260).slice(0, 4) : [];          // (patrol cars in the traffic close by are first on the scene)
+  police.start(who(), traffic, { join, heat: kind === 'robbery' || kind === 'story' ? (stars || 1) + 0.2 : kind === 'gun' ? 1.6 : kind === 'kill' ? 2.2 : kind === 'copcar' ? 1.9 : 1.2, near: kind === 'robbery' || kind === 'story' ? 2 + (stars || 1) : 4, hide: HIDE_CITY * (ghost ? 0.5 : 1) });
+  for (const t of join) traffic.release(t, who());
   driver.gprev = {}; game.gprev = {};
   applyVolume(); if (settings.music) chaseMusic.start();
   setState('free');
@@ -1845,7 +1896,9 @@ function tickBody(dt) {
     prof.mark('physics');
     if (foot) footUpdate(dt, raw);
     prof.mark('foot');
+    traffic.patrolMax = game.chaseOn || game.stopOn || game.route || (jail && jail.active) || game.state !== 'free' ? 0 : NET.on ? 3 : 2;      // (police cars on their rounds in the traffic)
     traffic.update(dt, F, sig);
+    if (game.chaseOn && police.active && police.result === 'running' && (game.patrolT = (game.patrolT || 0) - dt) <= 0) { game.patrolT = 0.5; joinPatrols(); }
     prof.mark('traffic');
     peds.update(dt, F, camera, sig);
     if (brawl) { brawl.update(dt); brawlHud(dt); }
