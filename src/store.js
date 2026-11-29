@@ -44,6 +44,8 @@ if (data.cityV !== 2) { data.city = 'new'; data.cityV = 2; }
 // A life of your own (life.js): you start as an ordinary person, with about what someone on an average wage has saved, in casual clothes rather than a
 // suit. Applied once to a game that has not made any money yet (one that has keeps what it has).
 if (data.lifeV !== 1) { if (!(data.cash > 0) && !data.heists && !data.garage) data.cash = 4200; if (data.outfit === 'agent') data.outfit = 'tee'; data.lifeV = 1; }
+// (and a white T-shirt and blue jeans in the wardrobe to change into: life.js)
+if (data.clothesV !== 1) { data.owned = Object.assign({ tee_white: true, jeans_blue: true }, data.owned || {}); data.clothesV = 1; }
 export const settings = data;
 export function save() {
   try { localStorage.setItem(KEY, JSON.stringify(settings)); } catch (e) { /* storage blocked */ }

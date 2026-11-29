@@ -37,6 +37,23 @@ try {
   const poor = await P.evaluate(() => { const g = window.__game, L = g.life, c0 = g.settings.cash; const ok = L.buyWear('watch_gold'); return { ok, cash: g.settings.cash, c0 }; });
   check('a gold watch costs more than an ordinary person has', !poor.ok && poor.cash === poor.c0, JSON.stringify(poor));
 
+  console.log('changing clothes');
+  const cl = await P.evaluate(() => {
+    const g = window.__game, L = g.life, S = g.settings, w = g.walker; S.cash = 5000; S.wear = {}; L.env.dress();
+    const starters = !!(S.owned.tee_white && S.owned.jeans_blue);
+    const a = L.buyWear('leather_jacket'), b = L.buyWear('jeans_blue'); g.tick(1 / 60);
+    const P0 = w.person, top = P0.worn.find(o => o.name === 'wear-leather_jacket'), legs = P0.worn.find(o => o.name === 'wear-jeans_blue');
+    const body = P0.meshes.find(o => o.isSkinnedMesh && o.material.name === 'body');
+    const r1 = { a, b, starters, top: !!(top && top.isSkinnedMesh && top.skeleton === body.skeleton), legs: !!(legs && legs.isSkinnedMesh && legs.skeleton === body.skeleton), tris: top ? top.geometry.index.count / 3 : 0 };
+    L.wear('tee_white'); const swapped = S.wear.top === 'tee_white' && !!P0.worn.find(o => o.name === 'wear-tee_white') && !P0.worn.find(o => o.name === 'wear-leather_jacket');
+    L.shop('wardrobe'); const rows = document.querySelectorAll('#shopmenu:not(.hidden) .sm-row').length; L.close();
+    L.wear('tee_white'); L.wear('jeans_blue'); const own = !S.wear.top && !S.wear.legs && P0.worn.length === 0;
+    return { ...r1, swapped, rows, own };
+  });
+  check('clothes to change into: a leather jacket and jeans, made to fit the body and moving with its skeleton', cl.a && cl.b && cl.top && cl.legs && cl.tris > 200, JSON.stringify(cl));
+  check('a white T-shirt and blue jeans in the wardrobe from the start; one top swapped for another', cl.starters && cl.swapped, JSON.stringify(cl));
+  check('the wardrobe lists what you own; take it all off and you are in your own clothes again', cl.rows >= 3 && cl.own, JSON.stringify(cl));
+
   console.log('drinks');
   const dr = await P.evaluate(() => {
     const g = window.__game, L = g.life, S = g.settings; S.gymTier = 1; S.gymStr = 100; S.gymSta = 100;
@@ -74,7 +91,7 @@ try {
     const after = g.visit.people.length, p1 = g.visit.prompt; g.game.hp = 40; g.visit.use(); const hp = g.game.hp;
     g.leaveVenue(true); return { before, p0, r, after, p1, hp, homes: S.homes.length };
   });
-  check('in a house for sale: BUY THIS HOUSE; bought, the family moves out and you can rest there (back to full health)', /^BUY THIS HOUSE: \$/.test(hv.p0) && hv.r && hv.homes === 1 && hv.after === 0 && hv.p1 === 'REST' && hv.hp === 100, JSON.stringify(hv));
+  check('in a house for sale: BUY THIS HOUSE; bought, the family moves out and you can rest there (back to full health)', /^BUY THIS HOUSE: \$/.test(hv.p0) && hv.r && hv.homes === 1 && hv.after === 0 && hv.p1 === 'REST AND CHANGE CLOTHES' && hv.hp === 100, JSON.stringify(hv));
 
   console.log('the shops');
   const shops = await P.evaluate(() => {

@@ -81,6 +81,7 @@ export class AudioEngine {
   setListener(camera) {
     if (!this.ctx) return; const L = this.ctx.listener, p = camera.position, e = camera.matrixWorld.elements;
     const fx = -e[8], fy = -e[9], fz = -e[10], ux = e[4], uy = e[5], uz = e[6];
+    if (!Number.isFinite(p.x + p.y + p.z + fx + fy + fz + ux + uy + uz)) return;                      // (a camera that has gone wrong for a frame is no reason to stop the game)
     if (L.positionX) { L.positionX.value = p.x; L.positionY.value = p.y; L.positionZ.value = p.z; L.forwardX.value = fx; L.forwardY.value = fy; L.forwardZ.value = fz; L.upX.value = ux; L.upY.value = uy; L.upZ.value = uz; }
     else if (L.setPosition) { L.setPosition(p.x, p.y, p.z); L.setOrientation(fx, fy, fz, ux, uy, uz); }
     this.lx = p.x; this.ly = p.y; this.lz = p.z;

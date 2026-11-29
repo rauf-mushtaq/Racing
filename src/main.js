@@ -892,7 +892,7 @@ function leaveCar(force) {
 // ---- What you wear (life.js, wear.js): on the character on foot and the one at the wheel --------------------------------------------------------
 function dressAll() { for (const p of [walker && walker.person, seated && seated.person]) if (p) dress(p, settings.wear || {}); }
 // Resting in a house of your own: back to full health, an hour on.
-function restAtHome() { game.hp = 100; game.hurtFlash = 0; hud.toast('YOU REST AT HOME: BACK TO FULL HEALTH', 2); audio.beep && audio.beep(660, 0.12, 0.15); }
+function restAtHome() { game.hp = 100; game.hurtFlash = 0; hud.toast('YOU REST AT HOME: BACK TO FULL HEALTH', 2); audio.beep && audio.beep(660, 0.12, 0.15); life.shop('wardrobe'); }          // (and your wardrobe: change clothes)
 // ---- Getting out, seen (walker.getOut) ------------------------------------------------------------------------------------------------------
 // Where the hips are in the seat (the seated driver's, or the cockpit's seat; a helicopter or a plane has only the eye: the seat is under it), which side
 // the door is (the side the seat is on; the motorbike, the left), and whether there is room to get out there (else the other side, sliding across).
@@ -1312,7 +1312,7 @@ $('bench-stop').addEventListener('click', () => { bench.stop(); toMenu(); });
 const menus = initMenus({
   bench, startBench, game, chaseMusic, car, input, START, quality, startEvent, startChase, setState, resumeFreeRoam, swapCar, togglePause, toggleFullscreen, startFree,
   respawnOnRoad, resetCar, medalFor, exitSpot, endChase, applyWeather, applyVolume, applyAids,
-  crowdCount, setOutfitAll(k) { walker.setOutfit(k); if (seated) seated.setOutfit(k); }, get walker() { return walker; }, get hud() { return hud; }, get arsenal() { return arsenal; }, get traffic() { return traffic; }, get peds() { return peds; },
+  crowdCount, setOutfitAll(k) { walker.setOutfit(k); if (seated) seated.setOutfit(k); }, wardrobe() { if (life) life.shop('wardrobe'); }, get walker() { return walker; }, get hud() { return hud; }, get arsenal() { return arsenal; }, get traffic() { return traffic; }, get peds() { return peds; },
   get heroMesh() { return heroMesh; }, get gates() { return gates; }, get footCam() { return footCam; },
   chooseCar(id, paint) { chooseCar(id, paint); swapCar('hero'); }, leaveCraft: f => leaveCraft(f),
 });

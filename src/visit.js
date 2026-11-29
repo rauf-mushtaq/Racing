@@ -58,14 +58,14 @@ export class Visit {
       if (far && (this.frame + i) % 3) continue; p.update(Math.min(p.acc, 0.1)); p.acc = 0;
     }
     this._prompt = Math.hypot(R.exit.x - P.x, R.exit.z - P.z) < 1.7 && P.y < R.oy + 0.3 ? 'LEAVE' : '';
-    const H = this.env.house; if (!this._prompt && H && this.venue && this.venue.kind === 'home') this._prompt = H.owned(this.venue) ? 'REST' : `BUY THIS HOUSE: $${H.price(this.venue).toLocaleString('en-US')}`;
+    const H = this.env.house; if (!this._prompt && H && this.venue && this.venue.kind === 'home') this._prompt = H.owned(this.venue) ? 'REST AND CHANGE CLOTHES' : `BUY THIS HOUSE: $${H.price(this.venue).toLocaleString('en-US')}`;
     // A tower with a helipad on its roof (roofs.js): the lifts at the back of the lobby go up to it.
     if (!this._prompt && this.venue && this.venue.roof && R.lifts && P.y < R.oy + 0.3) for (const [x, z] of R.lifts) if (Math.hypot(R.ox + x - P.x, R.oz + z - P.z) < 1.8) { this._prompt = 'LIFT TO THE ROOF'; break; }
   }
   use() {
     const H = this.env.house;
     if (H && /^BUY THIS HOUSE/.test(this._prompt)) { if (H.buy(this.venue)) { for (const p of this.people) p.dispose(); this.people.length = 0; } return true; }          // (bought: the family has moved out)
-    if (H && this._prompt === 'REST') { H.rest(); return true; }
+    if (H && this._prompt === 'REST AND CHANGE CLOTHES') { H.rest(); return true; }
     return this._prompt === 'LEAVE' ? 'exit' : this._prompt === 'LIFT TO THE ROOF' ? 'roof' : false;
   }
 }

@@ -37,6 +37,23 @@ export const JEWELLERY = [
   { id: 'ring_diamond', slot: 'ring', name: 'DIAMOND RING', price: 9200, blurb: 'A band set with diamonds, on the right hand.' },
 ];
 export const CLOTHES = [
+  // Tops and trousers (wear.js makes them from the body of whoever you play, so they fit anyone).
+  { id: 'tee_white', slot: 'top', name: 'WHITE T-SHIRT', price: 20, blurb: 'Plain cotton, short sleeves.' },
+  { id: 'tee_black', slot: 'top', name: 'BLACK T-SHIRT', price: 20, blurb: 'Plain cotton, short sleeves.' },
+  { id: 'polo_navy', slot: 'top', name: 'NAVY POLO SHIRT', price: 45, blurb: 'Cotton piqué.' },
+  { id: 'sweat_grey', slot: 'top', name: 'GREY SWEATSHIRT', price: 55, blurb: 'Soft fleece, long sleeves.' },
+  { id: 'knit_cream', slot: 'top', name: 'CREAM JUMPER', price: 85, blurb: 'A chunky wool knit.' },
+  { id: 'denim_jacket', slot: 'top', name: 'DENIM JACKET', price: 120, blurb: 'Mid-blue denim.' },
+  { id: 'bomber', slot: 'top', name: 'OLIVE BOMBER JACKET', price: 150, blurb: 'Nylon, a little sheen.' },
+  { id: 'leather_jacket', slot: 'top', name: 'LEATHER JACKET', price: 420, blurb: 'Dark brown leather.' },
+  { id: 'puffer', slot: 'top', name: 'BLACK PUFFER JACKET', price: 260, blurb: 'Quilted and padded.' },
+  { id: 'jeans_blue', slot: 'legs', name: 'BLUE JEANS', price: 60, blurb: 'Classic indigo denim.' },
+  { id: 'jeans_black', slot: 'legs', name: 'BLACK JEANS', price: 60, blurb: 'Black denim.' },
+  { id: 'chinos', slot: 'legs', name: 'KHAKI CHINOS', price: 55, blurb: 'Cotton twill.' },
+  { id: 'joggers', slot: 'legs', name: 'GREY JOGGERS', price: 40, blurb: 'Fleece, for the gym or not.' },
+  { id: 'cargo', slot: 'legs', name: 'OLIVE CARGO TROUSERS', price: 70, blurb: 'Cotton twill, pockets.' },
+  { id: 'shorts', slot: 'legs', name: 'NAVY SHORTS', price: 30, blurb: 'Cotton, above the knee.' },
+  // Hats and glasses.
   { id: 'cap_black', slot: 'head', name: 'BLACK CAP', price: 35, blurb: 'A plain baseball cap.' },
   { id: 'cap_red', slot: 'head', name: 'RED CAP', price: 35, blurb: 'A baseball cap in red.' },
   { id: 'cap_navy', slot: 'head', name: 'NAVY CAP', price: 35, blurb: 'A baseball cap in navy blue.' },
@@ -47,7 +64,9 @@ export const CLOTHES = [
   { id: 'specs', slot: 'eyes', name: 'GLASSES', price: 95, blurb: 'Clear lenses in tortoiseshell frames.' },
 ];
 export const WEAR_ITEMS = Object.fromEntries([...JEWELLERY, ...CLOTHES].map(i => [i.id, i]));
-export const SLOTS = ['head', 'eyes', 'ears', 'neck', 'wrist', 'ring'];
+export const SLOTS = ['top', 'legs', 'head', 'eyes', 'ears', 'neck', 'wrist', 'ring'];
+// What everyone starts with in the wardrobe besides what they have on: a white T-shirt and blue jeans (store.js).
+export const STARTER_CLOTHES = ['tee_white', 'jeans_blue'];
 
 // What an arrest costs: legal fees that grow with your record (the first $1,500, then $1,500 more each time), plus a tenth of what you have on you.
 export const ARREST_FEE = (n, cash) => 1500 * Math.max(1, n) + Math.round(Math.max(0, cash) * 0.1);
@@ -130,8 +149,9 @@ export class Life {
         else if (/^Digit[1-9]$/.test(e.code)) { const it = this.items()[+e.code.slice(5) - 1]; if (it) this.act(it.id); e.preventDefault(); e.stopPropagation(); }
       }, true);
     }
-    const kind = this.cur, list = this.items(), title = kind === 'cafe' ? 'THE CAFÉ BAR' : kind === 'jewellery' ? 'DIAMOND JEWELLER' : 'THE CLOTHING STORE';
-    const sub = kind === 'cafe' ? 'Drinks. The good ones help you train; the bad ones set you back.' : 'Bought, it is yours for good: tap it again to put it on or take it off.';
+    const kind = this.cur, list = this.items(), title = kind === 'cafe' ? 'THE CAFÉ BAR' : kind === 'jewellery' ? 'DIAMOND JEWELLER' : kind === 'wardrobe' ? 'YOUR WARDROBE' : 'THE CLOTHING STORE';
+    const sub = kind === 'cafe' ? 'Drinks. The good ones help you train; the bad ones set you back.' : kind === 'wardrobe' ? 'Everything you own: tap to put it on or take it off. With nothing on top or below, you are in your own clothes.' : 'Bought, it is yours for good: tap it again to put it on or take it off.';
+    if (kind === 'wardrobe' && !list.length) { this.card.innerHTML = `<div class="sm-box"><div class="sm-head"><b>${title}</b></div><p class="sm-sub">Nothing yet: the clothing store and the jeweller sell things to wear.</p><button class="sm-close" data-close="1">CLOSE (ESC)</button></div>`; this.card.classList.remove('hidden'); return; }
     const rows = list.map((it, i) => {
       const own = kind !== 'cafe' && this.owns(it.id), on = own && this.worn(it.slot) === it.id;
       const btn = kind === 'cafe' ? `BUY ${money(it.price)}` : on ? 'TAKE OFF' : own ? 'WEAR' : `BUY ${money(it.price)}`;
@@ -147,7 +167,7 @@ export class Life {
     const t = Math.round((this.trainK - 1) * 100), s = Math.round((this.sprintK - 1) * 100);
     return `<p class="sm-fx">Right now: training ${t >= 0 ? t + '% quicker' : -t + '% slower'}${s ? `, sprint ${s > 0 ? s + '% quicker' : -s + '% slower'}` : ''}.</p>`;
   }
-  items() { return this.cur === 'cafe' ? DRINKS : this.cur === 'jewellery' ? JEWELLERY : CLOTHES; }
+  items() { return this.cur === 'cafe' ? DRINKS : this.cur === 'jewellery' ? JEWELLERY : this.cur === 'wardrobe' ? [...CLOTHES, ...JEWELLERY].filter(i => this.owns(i.id)).sort((a, b) => SLOTS.indexOf(a.slot) - SLOTS.indexOf(b.slot)) : CLOTHES; }
   act(id) { if (this.cur === 'cafe') this.drink(id); else if (this.owns(id)) this.wear(id); else this.buyWear(id); this.render(); this.env.onChange && this.env.onChange(); }
 }
 

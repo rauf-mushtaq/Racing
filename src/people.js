@@ -64,7 +64,7 @@ export const preload = key => { Mocap.load(); Moves.load(); return template(key)
 const FITS = new Map();
 export async function loadPerson(key) {
   key = COPS[key] || PEDS[key] ? key : personKey(key); const [t] = await Promise.all([template(key), Mocap.load(), Moves.load()]); const p = new Person(key, cloneSkinned(t));
-  const file = (COPS[key] || PEDS[key] || PEOPLE[key]).file; if (!FITS.has(file)) FITS.set(file, fitOf(p)); p.fit = FITS.get(file);          // (once per model, in its rest pose)
+  const file = (COPS[key] || PEDS[key] || PEOPLE[key]).file; if (!FITS.has(file)) FITS.set(file, fitOf(p)); p.fit = FITS.get(file); p.file = file;          // (once per model, in its rest pose)
   return p;
 }
 
