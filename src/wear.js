@@ -98,13 +98,121 @@ export function fitOf(P) {
   const f0 = at('Bip01_R_Finger3'), f1 = at('Bip01_R_Finger31'); if (f0 && f1) { _c.subVectors(f1, f0).normalize(); place('ring', 'Bip01_R_Finger3', f0.clone().lerp(f1, 0.45), new THREE.Quaternion().setFromUnitVectors(Y, _c)); }
   return F;
 }
+// ---- Clothes: tops and trousers --------------------------------------------------------------------------------------------------------------------
+// The clothes a character comes in are part of their model, so new ones are made from the body itself: the triangles of the torso and arms (a top),
+// or of the hips and legs (trousers, shorts), chosen by which bones move them and how high they stand, pushed out a little along their normals, and
+// given a fabric (a weave, a knit, denim's twill, leather's grain, a puffer's quilting). They share the body's skeleton, so they bend and stretch
+// with it exactly, over the clothes underneath. Made once per model and kind of garment (the colours are materials).
+// GARMENTS: part 'top' (sleeves 'long' | 'short') or 'legs' (len 'long' | 'short'); off: how far out from the body (cm); fabric; colour; rough.
+export const GARMENTS = {
+  tee_white: { part: 'top', sleeves: 'short', off: 0.9, fabric: 'cotton', colour: 0xe6e3dc },
+  tee_black: { part: 'top', sleeves: 'short', off: 0.9, fabric: 'cotton', colour: 0x18181a },
+  polo_navy: { part: 'top', sleeves: 'short', off: 1.0, fabric: 'pique', colour: 0x1c2842 },
+  sweat_grey: { part: 'top', sleeves: 'long', off: 1.5, fabric: 'fleece', colour: 0x85878b },
+  knit_cream: { part: 'top', sleeves: 'long', off: 1.6, fabric: 'knit', colour: 0xd6cbb4 },
+  denim_jacket: { part: 'top', sleeves: 'long', off: 1.9, fabric: 'denim', colour: 0x4d6c96 },
+  bomber: { part: 'top', sleeves: 'long', off: 2.1, fabric: 'nylon', colour: 0x3e4832 },
+  leather_jacket: { part: 'top', sleeves: 'long', off: 2.0, fabric: 'leather', colour: 0x1d1714 },
+  puffer: { part: 'top', sleeves: 'long', off: 3.2, fabric: 'quilted', colour: 0x131416 },
+  jeans_blue: { part: 'legs', len: 'long', off: 1.0, fabric: 'denim', colour: 0x2d4264 },
+  jeans_black: { part: 'legs', len: 'long', off: 1.0, fabric: 'denim', colour: 0x1d1e23 },
+  chinos: { part: 'legs', len: 'long', off: 1.0, fabric: 'twill', colour: 0xa38f68 },
+  joggers: { part: 'legs', len: 'long', off: 1.3, fabric: 'fleece', colour: 0x6c6e72 },
+  cargo: { part: 'legs', len: 'long', off: 1.3, fabric: 'twill', colour: 0x4b5038 },
+  shorts: { part: 'legs', len: 'short', off: 1.1, fabric: 'cotton', colour: 0x22304c },
+};
+const GEO = new Map(), FAB = new Map(), GMAT = new Map();
+// A fabric's surface: a tiling height map (for bumpMap) and a little variation in its colour, drawn once.
+function fabricTex(kind) {
+  if (FAB.has(kind)) return FAB.get(kind);
+  const N = 256, c = document.createElement('canvas'); c.width = c.height = N; const g = c.getContext('2d'), img = g.createImageData(N, N), d = img.data;
+  const h = (x, y) => {
+    const n = Math.sin(x * 12.9898 + y * 78.233) * 43758.5453, r = n - Math.floor(n);
+    switch (kind) {
+      case 'denim': case 'twill': return 0.5 + 0.35 * Math.sin((x + y) * (kind === 'denim' ? 1.6 : 2.2)) + 0.15 * r;       // diagonal ribs
+      case 'knit': return 0.5 + 0.45 * Math.abs(Math.sin(y * 0.45)) * (0.6 + 0.4 * Math.abs(Math.sin(x * 0.8 + (y % 14 < 7 ? 0 : 1.6)))) + 0.05 * r;   // rows of loops
+      case 'pique': return 0.5 + 0.3 * Math.sin(x * 1.3) * Math.sin(y * 1.3) + 0.15 * r;
+      case 'quilted': { const q = ((x + y) % 48 < 2 || (x - y + 512) % 48 < 2) ? 0 : 1; return 0.25 + 0.65 * q + 0.1 * r; }          // stitched diamonds
+      case 'leather': return 0.5 + 0.4 * (r * r) - 0.2 * Math.abs(Math.sin(x * 0.11 + y * 0.07));
+      case 'nylon': return 0.5 + 0.08 * r;
+      default: return 0.5 + 0.12 * Math.sin(x * 2.8) * Math.sin(y * 2.8) + 0.2 * r;                                          // a plain weave
+    }
+  };
+  for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) { const v = Math.max(0, Math.min(1, h(x, y))) * 255, i = (y * N + x) * 4; d[i] = d[i + 1] = d[i + 2] = v; d[i + 3] = 255; }
+  g.putImageData(img, 0, 0);
+  const bump = new THREE.CanvasTexture(c); bump.wrapS = bump.wrapT = THREE.RepeatWrapping; bump.anisotropy = 4;
+  const col = new THREE.CanvasTexture(c); col.wrapS = col.wrapT = THREE.RepeatWrapping; col.colorSpace = THREE.SRGBColorSpace; col.anisotropy = 4;
+  const t = { bump, col }; FAB.set(kind, t); return t;
+}
+function garmentMat(id) {
+  if (GMAT.has(id)) return GMAT.get(id);
+  const G = GARMENTS[id], F = fabricTex(G.fabric), base = new THREE.Color(G.colour);
+  const rough = { leather: 0.48, nylon: 0.55, quilted: 0.5, denim: 0.9, knit: 0.97, fleece: 0.96 }[G.fabric] ?? 0.88;
+  // (the colour map is the fabric's own light and shade, pale and soft, tinted by the garment's colour)
+  const m = new THREE.MeshStandardMaterial({ color: base, roughness: rough, metalness: 0, bumpMap: F.bump, bumpScale: G.fabric === 'quilted' ? 2.2 : G.fabric === 'leather' ? 0.6 : 1.0, side: THREE.DoubleSide });
+  m.onBeforeCompile = sh => { sh.fragmentShader = sh.fragmentShader.replace('#include <color_fragment>', '#include <color_fragment>\n  diffuseColor.rgb *= 0.82 + 0.3 * texture2D(bumpMap, vBumpMapUv).r;'); };
+  m.customProgramCacheKey = () => 'garment';
+  m.envMapIntensity = G.fabric === 'leather' || G.fabric === 'nylon' ? 0.9 : 0.5;
+  GMAT.set(id, m); return m;
+}
+// The garment's shape for one model: the body's triangles it covers, pushed out, with a cloth texture's coordinates (wrapped round the body).
+function garmentGeo(P, id) {
+  const G = GARMENTS[id], key = P.file + '|' + G.part + '|' + (G.sleeves || G.len) + '|' + G.off; if (GEO.has(key)) return GEO.get(key);
+  const body = P.meshes.find(o => o.isSkinnedMesh && [].concat(o.material).some(m => m && m.name === 'body')); if (!body) return null;
+  const geo = body.geometry, pos = geo.attributes.position, nor = geo.attributes.normal, si = geo.attributes.skinIndex, sw = geo.attributes.skinWeight, uvA = geo.attributes.uv, idx = geo.index, sk = body.skeleton;
+  const names = sk.bones.map(b => b.name), bz = n => { const i = names.indexOf(n); return i < 0 ? null : _m.copy(sk.boneInverses[i]).invert().elements[14]; };
+  const bp = n => { const i = names.indexOf(n); return i < 0 ? null : new THREE.Vector3().setFromMatrixPosition(_m.copy(sk.boneInverses[i]).invert()); };
+  const waist = bz('Bip01_Pelvis') + 7, neck = bz('Bip01_Neck') - 1.5, ankle = bz('Bip01_L_Foot') + 6, knee = bz('Bip01_L_Calf') + 4, shoulders = [bp('Bip01_L_UpperArm'), bp('Bip01_R_UpperArm')];
+  const cls = n => /Head|Neck|Eye|Jaw|Ponytail|Hair|Brow|Lip|Teeth|Tongue/.test(n) ? 'head' : /Hand|Finger/.test(n) ? 'hand' : /UpperArm/.test(n) ? 'up' : /Forearm/.test(n) ? 'fore' : /Thigh|Calf/.test(n) ? 'leg' : /Foot|Toe/.test(n) ? 'foot' : /Pelvis/.test(n) ? 'pelvis' : 'trunk';
+  const C = names.map(cls), keep = new Uint8Array(pos.count), v = new THREE.Vector3();
+  for (let i = 0; i < pos.count; i++) {
+    const w = { head: 0, hand: 0, up: 0, fore: 0, leg: 0, foot: 0, pelvis: 0, trunk: 0 };
+    for (let k = 0; k < 4; k++) { const wk = sw.getComponent(i, k); if (wk > 0) w[C[si.getComponent(i, k)]] += wk; }
+    const z = pos.getZ(i); v.fromBufferAttribute(pos, i);
+    if (w.head > 0.3 || w.hand > 0.25 || w.foot > 0.4) continue;
+    if (G.part === 'top') {
+      const arm = w.up + w.fore;
+      if (arm >= 0.5) { if (G.sleeves === 'long' || (w.fore < 0.25 && Math.min(...shoulders.map(s => s ? v.distanceTo(s) : 1e9)) < 17)) keep[i] = 1; }
+      else if (w.leg < 0.5 && z >= waist - 2 && z < neck) keep[i] = 1;
+    } else if (arm0(w) < 0.3 && z < waist + 3 && z > (G.len === 'short' ? knee : ankle)) keep[i] = 1;
+  }
+  // The triangles all of whose corners are kept, on vertices of their own.
+  const map = new Int32Array(pos.count).fill(-1), tri = [], src = [];
+  for (let t = 0; t < idx.count; t += 3) {
+    const a = idx.getX(t), b = idx.getX(t + 1), c = idx.getX(t + 2); if (!(keep[a] && keep[b] && keep[c])) continue;
+    for (const q of [a, b, c]) { if (map[q] < 0) { map[q] = src.length; src.push(q); } tri.push(map[q]); }
+  }
+  if (!tri.length) return null;
+  const n = src.length, P3 = new Float32Array(n * 3), N3 = new Float32Array(n * 3), UV = new Float32Array(n * 2), SI = new Uint16Array(n * 4), SW = new Float32Array(n * 4);
+  for (let j = 0; j < n; j++) {
+    const i = src[j], nx = nor.getX(i), ny = nor.getY(i), nz = nor.getZ(i), x = pos.getX(i), y = pos.getY(i), z = pos.getZ(i);
+    P3[j * 3] = x + nx * G.off; P3[j * 3 + 1] = y + ny * G.off; P3[j * 3 + 2] = z + nz * G.off; N3[j * 3] = nx; N3[j * 3 + 1] = ny; N3[j * 3 + 2] = nz;
+    UV[j * 2] = (Math.atan2(x, y) / (Math.PI * 2) + 0.5) * 6; UV[j * 2 + 1] = z / 14;                                     // (the weave about 1.4 cm a repeat... wrapped round the body)
+    for (let k = 0; k < 4; k++) { SI[j * 4 + k] = si.getComponent(i, k); SW[j * 4 + k] = sw.getComponent(i, k); }
+  }
+  const out = new THREE.BufferGeometry();
+  out.setAttribute('position', new THREE.BufferAttribute(P3, 3)); out.setAttribute('normal', new THREE.BufferAttribute(N3, 3)); out.setAttribute('uv', new THREE.BufferAttribute(UV, 2));
+  out.setAttribute('skinIndex', new THREE.BufferAttribute(SI, 4)); out.setAttribute('skinWeight', new THREE.BufferAttribute(SW, 4)); out.setIndex(tri);
+  out.computeBoundingSphere(); GEO.set(key, out); return out;
+}
+const arm0 = w => w.up + w.fore;
+function garmentMesh(P, id) {
+  const g = garmentGeo(P, id); if (!g) return null;
+  const body = P.meshes.find(o => o.isSkinnedMesh && [].concat(o.material).some(m => m && m.name === 'body'));
+  const m = new THREE.SkinnedMesh(g, garmentMat(id)); m.bind(body.skeleton, body.bindMatrix); m.frustumCulled = false; m.castShadow = true; m.receiveShadow = true;
+  m.position.copy(body.position); m.quaternion.copy(body.quaternion); m.scale.copy(body.scale); m.name = 'wear-' + id; m.userData.sharedGeo = true; m.layers.enable(1);
+  body.parent.add(m); return m;
+}
+
 // Put on a person what is worn: wear = { slot: item id } (anything else they had on comes off).
 export function dress(P, wear = {}) {
   if (!P || !P.fit) return;
-  for (const o of P.worn || []) { o.parent && o.parent.remove(o); o.traverse(c => c.geometry && c.geometry.dispose()); }
+  for (const o of P.worn || []) { o.parent && o.parent.remove(o); if (!o.userData.sharedGeo) o.traverse(c => c.geometry && c.geometry.dispose()); }
   P.worn = [];
   for (const slot in wear) {
-    const id = wear[slot]; if (!id || !MAKE[id] || SLOT_OF[id] !== slot) continue; const pl = P.fit.places[slot]; if (!pl) continue;
+    const id = wear[slot]; if (!id) continue;
+    if ((slot === 'top' || slot === 'legs') && GARMENTS[id] && GARMENTS[id].part === slot) { const m = garmentMesh(P, id); if (m) P.worn.push(m); continue; }
+    if (!MAKE[id] || SLOT_OF[id] !== slot) continue; const pl = P.fit.places[slot]; if (!pl) continue;
     const o = new THREE.Group(); o.add(MAKE[id](P.fit)); o.matrixAutoUpdate = false; o.matrix.copy(pl.m); o.name = 'wear-' + id;
     o.traverse(c => { c.layers.enable(1); }); P.bones[pl.bone].add(o); P.worn.push(o);
   }
