@@ -146,6 +146,8 @@ const LOOK = {
   jeweller: ['granite', 'plaster', 'ceiling', { clearcoat: 0.8, rough: 0.6 }], bank: ['marble', 'plaster', 'ceiling', { clearcoat: 0.85, rough: 0.6 }],
   museum: ['oak', 'plaster', 'ceiling', { clearcoat: 0.55, rough: 0.9 }], gym: ['gymfloor', 'plaster', 'concrete', { clearcoat: 0.08, rough: 1 }],
   police: ['epoxy', 'block', 'concrete', { clearcoat: 0.35, rough: 0.9 }],
+  liquor: ['vinyl', 'plaster', 'ceiling', { clearcoat: 0.25, rough: 1 }], electronics: ['epoxy', 'plaster', 'ceiling', { clearcoat: 0.6, rough: 0.7 }],
+  exchange: ['terrazzo', 'plaster', 'ceiling', { clearcoat: 0.7, rough: 0.7 }], gallery: ['oak', 'plaster', 'ceiling', { clearcoat: 0.55, rough: 0.9 }],
   // The buildings you can walk into to look round (rooms-visit.js).
   // (glow: the light a white ceiling gets back from a bright room, which the room's few lamps, all below it, do not give it)
   office: ['terrazzo', 'plaster', 'ceiling', { clearcoat: 0.9, rough: 0.5, glow: 0.45 }], flats: ['oak', 'plaster', 'plaster', { clearcoat: 0.5, rough: 0.8, glow: 0.4 }],

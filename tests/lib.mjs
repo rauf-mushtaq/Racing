@@ -21,7 +21,8 @@ export const check = (name, ok, info = '') => { results.push([ok, name, info]); 
 const ignorable = t => /Failed to load resource|GPU stall|GL Driver|ReadPixels|Automatic fallback to software WebGL|Multiple readback operations/.test(t);
 
 export const browser = await chromium.launch({ args: ['--use-gl=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist', '--autoplay-policy=no-user-gesture-required'] });
-export async function open({ debug = true, w = 844, h = 390, touch = false, hasTouch = touch, init = null, ctx } = {}) {
+// city: 'classic' (the default here: the tests of the grid city stay on it, whatever the game's own default) or 'new'.
+export async function open({ debug = true, w = 844, h = 390, touch = false, hasTouch = touch, init = null, ctx, city = 'classic' } = {}) {
   ctx = ctx || await browser.newContext({ viewport: { width: w, height: h }, hasTouch, isMobile: touch, deviceScaleFactor: 1 });
   await ctx.addInitScript(() => { try { localStorage.setItem('sunsetcity.v1', JSON.stringify({ quality: 'low', renderScale: 0.75 })); } catch (e) { /* private mode */ } });
   if (init) await ctx.addInitScript(init);
@@ -31,7 +32,7 @@ export async function open({ debug = true, w = 844, h = 390, touch = false, hasT
   page.on('pageerror', e => logs.push('pageerror: ' + e.message.slice(0, 300)));
   page.on('response', r => { if (r.status() >= 400 && !/music\/chase\.mp3/.test(r.url())) logs.push(r.status() + ' ' + r.url()); });   // (music/chase.mp3 is optional: put your own there)
   page.on('request', r => { if (!r.url().startsWith(BASE) && !/^(data|blob):/.test(r.url())) external.push(r.url()); });
-  await page.goto(BASE + (debug ? 'index.html?debug' : 'index.html'));
+  await page.goto(BASE + (debug ? 'index.html?debug' : 'index.html') + (city === 'classic' ? (debug ? '&classic' : '?classic') : ''));
   await page.waitForSelector('button[data-m="free"]', { state: 'visible', timeout: 240000 });
   return { page, ctx, logs, external };
 }

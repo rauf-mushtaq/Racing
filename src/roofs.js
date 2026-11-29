@@ -17,7 +17,7 @@ export function addRoof(r) { r.id = idOf((r.bx0 + r.bx1) / 2, (r.bz0 + r.bz1) / 
 // The roof of the building whose collider this is: a registered one (with its pad, lift room and ladder), or a plain flat one made up from the collider.
 export function roofOfCollider(c) {
   if (!c || !c.bld || c.bld.h < 4) return null;
-  const cx = c.type === 'box' ? (c.x0 + c.x1) / 2 : c.x, cz = c.type === 'box' ? (c.z0 + c.z1) / 2 : c.z, id = idOf(cx, cz);
+  const cx = c.bc ? c.bc[0] : c.type === 'box' ? (c.x0 + c.x1) / 2 : c.x, cz = c.bc ? c.bc[1] : c.type === 'box' ? (c.z0 + c.z1) / 2 : c.z, id = idOf(cx, cz);
   const R = ROOFS.get(id); if (R) return R;
   const k = c.type === 'box' ? 0 : c.r * 0.29, x0 = c.type === 'box' ? c.x0 : c.x - c.r, x1 = c.type === 'box' ? c.x1 : c.x + c.r, z0 = c.type === 'box' ? c.z0 : c.z - c.r, z1 = c.type === 'box' ? c.z1 : c.z + c.r;
   return { id, plain: true, bx0: x0, bx1: x1, bz0: z0, bz1: z1, x0: x0 + 1.2 + k, x1: x1 - 1.2 - k, z0: z0 + 1.2 + k, z1: z1 - 1.2 - k, y: CURB + c.bld.h + (c.bld.base || 0), cx, cz };

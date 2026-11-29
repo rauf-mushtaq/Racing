@@ -180,6 +180,7 @@
   "src/motes.js",
   "src/moves.js",
   "src/netlots.js",
+  "src/netnav.js",
   "src/newcity.js",
   "src/officers.js",
   "src/paintfx.js",

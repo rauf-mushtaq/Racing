@@ -4,6 +4,8 @@ import * as THREE from 'three';
 import { SP, hw, laneOffset, N } from './city.js';
 import { ROADS, groundAt } from './world.js';
 import { glowTex } from './textures.js';
+import { NET, laneSpot, nearestRoad, roadSdf, NODES } from './roadnet.js';
+import { netWay } from './netnav.js';
 
 // A staircase of turns from one corner to the opposite one.
 function stairs(x0, z0, x1, z1) {
@@ -62,8 +64,32 @@ function buildRoadRoute(ev) {
   return { ev, cps, path, start, length, medals: { gold, silver: Math.round(gold * 1.12 * 10) / 10, bronze: Math.round(gold * 1.28 * 10) / 10 } };
 }
 
+// A city race in the new city: through the same parts of town as on the grid (its junctions' places, in order), by the streets that join them,
+// with a gate every 250 m or so and at every sharp turn.
+function buildNetRoute(ev) {
+  const lim = N * SP - 120, W = ev.nodes.map(([i, j]) => [Math.max(-lim, Math.min(lim, i * SP)), Math.max(-lim, Math.min(lim, j * SP))]); if (ev.lap) W[W.length - 1] = W[0];      // (the grid's outermost streets are where the new city's ring road runs)
+  for (const w of W) if (!nearestRoad(w[0], w[1])) { let b = null, bd = 1e18; for (const n of NODES) { if (!n.edges.length) continue; const d = (n.x - w[0]) ** 2 + (n.z - w[1]) ** 2; if (d < bd) { bd = d; b = n; } } if (b) { w[0] = b.x; w[1] = b.z; } }   // (out over the sea: the nearest junction)
+  const pts = [];
+  for (let k = 0; k < W.length - 1; k++) { const seg = netWay(W[k][0], W[k][1], W[k + 1][0], W[k + 1][1]); for (const p of seg) { const l = pts[pts.length - 1]; if (!l || Math.hypot(p[0] - l[0], p[1] - l[1]) > 3) pts.push(p); } }
+  if (pts.length < 8) return null;
+  const path = pts.map(p => [p[0], p[1]]), cps = []; let length = 0, since = 0, turns = 0;
+  for (let k = 1; k < pts.length; k++) {
+    const d = Math.hypot(pts[k][0] - pts[k - 1][0], pts[k][1] - pts[k - 1][1]); length += d; since += d;
+    const a = pts[Math.max(0, k - 3)], b = pts[Math.min(pts.length - 1, k + 3)], c = pts[k], t1 = Math.atan2(c[0] - a[0], c[1] - a[1]), t2 = Math.atan2(b[0] - c[0], b[1] - c[1]);
+    const bend = Math.abs(((t2 - t1 + Math.PI * 3) % (Math.PI * 2)) - Math.PI) > 0.9; if (bend && since > 40) turns++;
+    if ((since >= 250 || (bend && since > 60) || k === pts.length - 1) && (roadSdf(c[0], c[1]) < -1 || k === pts.length - 1)) {      // (never on a roundabout's island)
+      const l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1; cps.push({ world: true, x: c[0], z: c[1], y: groundAt(c[0], c[1]).y, tx: (b[0] - a[0]) / l, tz: (b[1] - a[1]) / l, hw: c[2], r: c[2] + 12 }); since = 0;
+    }
+  }
+  const p0 = pts[Math.min(4, pts.length - 2)], p1 = pts[Math.min(6, pts.length - 1)], s = laneSpot(p0[0], p0[1], Math.atan2(p1[0] - p0[0], p1[1] - p0[1]));
+  const start = { x: s.x, z: s.z, h: s.h }; path[0] = [start.x, start.z];
+  const gold = Math.round((length / 46 + turns * 1.6) * 10) / 10;
+  return { ev, cps, path, start, length, medals: { gold, silver: Math.round(gold * 1.12 * 10) / 10, bronze: Math.round(gold * 1.28 * 10) / 10 } };
+}
+
 export function buildRoute(ev) {
   if (ev.road) return buildRoadRoute(ev);
+  if (NET.on) { const r = buildNetRoute(ev); if (r) return r; }
   const cps = [], path = [];
   const nodes = ev.nodes;
   for (let k = 0; k < nodes.length - 1; k++) {

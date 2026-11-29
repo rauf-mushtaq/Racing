@@ -15,6 +15,8 @@ import { carShadowTex } from './textures.js';
 import { carMaterials } from './cardetail.js';
 import { applyImpulse, carCircles } from './collide.js';
 import { Particles } from './particles.js';
+import { NET, laneSpot, roadSdf } from './roadnet.js';
+import { netPushOut, netRaycast, netIsland, netNavTarget, netSpawnSpot, netRoadblock, navTick, netRoadLine } from './netnav.js';
 import { clamp, wrapAngle } from './util.js';
 
 const SET = SIDEWALK + 1.2;           // buildings start a little inside the pavement
@@ -34,6 +36,7 @@ const _push = { nx: 0, nz: 0, pen: 0 };
 // How high a car thrown by an explosion has to be before you drive under it, not into it (about the height of a car's roof).
 export const AIR_CLEAR = 1.05;
 function pushOutStatic(x, z, r) {
+  if (NET.on) return inCity(x, z, 0) ? netPushOut(x, z, r) : null;
   const b = blockRectAt(x, z, r); if (!b) return null;
   const cand = [[x - (b[0] - r), -1, 0], [(b[1] + r) - x, 1, 0], [z - (b[2] - r), 0, -1], [(b[3] + r) - z, 0, 1]];
   let best = cand[0]; for (const c of cand) if (c[0] < best[0]) best = c;
@@ -41,6 +44,7 @@ function pushOutStatic(x, z, r) {
 }
 // Distance along a ray (a direction, not necessarily a unit one) to the first building, or maxD.
 export function raycastStatic(ax, az, dx, dz, maxD) {
+  if (NET.on) return inCity(ax, az, 40) ? netRaycast(ax, az, dx, dz, maxD) : maxD;
   const l = Math.hypot(dx, dz) || 1; dx /= l; dz /= l;
   if (blockRectAt(ax, az, 0)) return 0;
   for (let t = 3; t < maxD; t += 3) if (blockRectAt(ax + dx * t, az + dz * t, 0)) return t - 1.5;
@@ -199,6 +203,11 @@ export class PoliceChase {
     const fx = Math.sin(p.h), fz = Math.cos(p.h); let best = -1e9, bx = p.x, bz = p.z;
     for (let tries = 0; tries < 24; tries++) {
       let x, z; const near = farAway === 'near', minD = near ? 75 : farAway ? 260 : 150, maxD = near ? 140 : farAway ? 380 : 260;
+      if (NET.on && inCity(p.x, p.z, 120)) {                                                          // the new city: a spot in a lane of one of its streets
+        const sp = netSpawnSpot(p, minD, maxD, rnd, (x, z, d) => -Math.abs(d - (minD + 40)) - ((x - p.x) * fx + (z - p.z) * fz > 30 ? (near ? 280 : 120) : 0) + (this.canSee(x, z, p.x, p.z, 400) ? (near ? 60 : -150) : (near ? -60 : 0)));
+        if (sp) { c.x = sp.x; c.z = sp.z; c.y = groundAt(sp.x, sp.z).y; c.h = sp.h; if (near && Math.sin(sp.h) * (p.x - sp.x) + Math.cos(sp.h) * (p.z - sp.z) < 0) c.h += Math.PI; this.cops.push(c); return c; }
+        break;
+      }
       if (inCity(p.x, p.z, 120)) {
         const pi = Math.round(p.x / SP), pj = Math.round(p.z / SP), ni = clamp(pi + Math.floor(rnd() * 11) - 5, -N, N), nj = clamp(pj + Math.floor(rnd() * 11) - 5, -N, N);
         x = ni * SP + (rnd() < 0.5 ? 0 : (rnd() - 0.5) * 2 * (hw(ni) - 4)); z = nj * SP;
@@ -218,13 +227,23 @@ export class PoliceChase {
     }
     if (best < -1e8) {                                                                               // nothing usable found: a spot on the road grid well away from the player
       const a = rnd() * 6.2832, d = (farAway ? 300 : 200); bx = p.x + Math.sin(a) * d; bz = p.z + Math.cos(a) * d;
-      if (inCity(bx, bz, 0)) { const ni = clamp(Math.round(bx / SP), -N, N), nj = clamp(Math.round(bz / SP), -N, N); if (Math.abs(bx - ni * SP) < Math.abs(bz - nj * SP)) bx = ni * SP; else bz = nj * SP; }
+      if (NET.on && inCity(bx, bz, 0)) { const s = laneSpot(bx, bz); if (s) { bx = s.x; bz = s.z; } }
+      else if (inCity(bx, bz, 0)) { const ni = clamp(Math.round(bx / SP), -N, N), nj = clamp(Math.round(bz / SP), -N, N); if (Math.abs(bx - ni * SP) < Math.abs(bz - nj * SP)) bx = ni * SP; else bz = nj * SP; }
     }
     c.x = bx; c.z = bz; c.y = groundAt(bx, bz).y; c.h = Math.atan2(p.x - bx, p.z - bz); this.cops.push(c); return c;
   }
 
   // A roadblock: cruisers parked across the street ahead of a player who is driving fast along a street of the city, at three stars and up.
   makeRoadblock(p) {
+    if (NET.on) {                                                                                     // the new city: across the road ahead, whichever way it curves
+      const spots = netRoadblock(p); if (!spots) return false; let made = 0;
+      const spare = this.cops.filter(q => !q.wreck && !q.block && !q.kind && !q.held && Math.hypot(q.x - p.x, q.z - p.z) > 90).sort((a, b) => Math.hypot(b.x - p.x, b.z - p.z) - Math.hypot(a.x - p.x, a.z - p.z));
+      for (const sp of spots) {
+        let c = spare.shift(); if (!c) { if (this.cops.length >= CAP) break; c = this.spawnCop(p, 0, false); }
+        c.air = false; c.slip = 0; c.stuck = 0; c.x = sp.x; c.z = sp.z; c.h = sp.h + (this.rnd() - 0.5) * 0.3; c.y = groundAt(c.x, c.z).y; c.speed = 0; c.vx = c.vz = 0; c.block = true; c.blockT = 80; made++;
+      }
+      return made > 0;
+    }
     const fx = Math.sin(p.h), fz = Math.cos(p.h), alongZ = Math.abs(fz) >= Math.abs(fx), sg = Math.sign(alongZ ? fz : fx) || 1;
     const k = clamp(Math.round((alongZ ? p.x : p.z) / SP), -N, N), w = hw(k), off = (alongZ ? p.x : p.z) - k * SP;
     if (Math.abs(off) > w + 2) return false;                                                         // (not on a street)
@@ -246,6 +265,7 @@ export class PoliceChase {
   // --- Navigation: along the roads, one junction at a time ---------------------------------------------------------------
   navTarget(c, gx, gz, out) {
     if (!inCity(c.x, c.z, 20) || !inCity(gx, gz, 400)) { out[0] = gx; out[1] = gz; return; }
+    if (NET.on) { netNavTarget(c, gx, gz, out); return; }
     const ci = clamp(Math.round(c.x / SP), -N, N), cj = clamp(Math.round(c.z / SP), -N, N), gi = clamp(Math.round(gx / SP), -N, N), gj = clamp(Math.round(gz / SP), -N, N);
     const offX = Math.abs(c.x - ci * SP), offZ = Math.abs(c.z - cj * SP), inJ = offX < hw(ci) + 4 && offZ < hw(cj) + 4;
     const fx = Math.sin(c.h), fz = Math.cos(c.h); let ni = ci, nj = cj;
@@ -277,7 +297,13 @@ export class PoliceChase {
     const yf = groundAt(c.x + f * hl, c.z + g * hl).y, yb = groundAt(c.x - f * hl, c.z - g * hl).y, tp = Math.atan2(yf - yb, hl * 2);
     c.pitch += (tp - c.pitch) * Math.min(1, dt * 12);
   }
-  updateCop(c, dt, p, traffic, gx, gz, chase) { this.driveCop(c, dt, p, traffic, gx, gz, chase); pushFromWater(c, 2.4); pushFromIsland(c, 2.4); }        // (cruisers can't drive into the river either)
+  updateCop(c, dt, p, traffic, gx, gz, chase) {
+    this.driveCop(c, dt, p, traffic, gx, gz, chase); pushFromWater(c, 2.4);
+    if (!NET.on) { pushFromIsland(c, 2.4); return; }
+    netIsland(c, 2.4);
+    // (the new city: a cruiser lost off the road among the buildings, well away from you and out of sight, is taken off and another comes in)
+    c.offT = !c.wreck && !c.block && roadSdf(c.x, c.z) > 4 && Math.hypot(c.x - p.x, c.z - p.z) > 70 && !c.sees ? (c.offT || 0) + dt : 0;
+  }        // (cruisers can't drive into the river either)
   driveCop(c, dt, p, traffic, gx, gz, chase) {
     const gy = groundAt(c.x, c.z).y, rnd = () => this.rnd();
     if (c.wreck) {                                                                                  // a burning heap that slides to a stop
@@ -300,9 +326,10 @@ export class PoliceChase {
     }
     // Where to drive: the goal, along the roads when something is in the way.
     const dx = gx - c.x, dz = gz - c.z, dist = Math.hypot(dx, dz), tgt = this._nav || (this._nav = [0, 0]); tgt[0] = gx; tgt[1] = gz;
-    c.dirT -= dt; if (c.dirT <= 0) { c.dirT = 0.12 + rnd() * 0.06; c.direct = dist < 22 || (this.canSee(c.x, c.z, gx, gz, 150) && raycastStatic(c.x, c.z, dx, dz, dist) >= dist - 2); }
+    c.dirT -= dt; if (c.dirT <= 0) { c.dirT = 0.12 + rnd() * 0.06; c.direct = dist < 22 || (this.canSee(c.x, c.z, gx, gz, 150) && raycastStatic(c.x, c.z, dx, dz, dist) >= dist - 2 && (!NET.on || netRoadLine(c.x, c.z, gx, gz))); }
     if (!c.direct) this.navTarget(c, gx, gz, tgt);
     let desired = Math.atan2(tgt[0] - c.x, tgt[1] - c.z), speedT = c.vmax;
+    if (!c.direct && NET.on && c.navCap < speedT) speedT = c.navCap;                                    // (the new city: slow for the corner ahead)
     // Whiskers: look ahead for buildings and steer into the gap.
     const look = 10 + c.speed * 0.55, fx = Math.sin(c.h), fz = Math.cos(c.h);
     const dC = raycastStatic(c.x, c.z, fx, fz, look), dL = raycastStatic(c.x, c.z, Math.sin(c.h - 0.5), Math.cos(c.h - 0.5), look * 0.8), dR = raycastStatic(c.x, c.z, Math.sin(c.h + 0.5), Math.cos(c.h + 0.5), look * 0.8);
@@ -322,6 +349,7 @@ export class PoliceChase {
       const dl = ox * fz - oz * fx, df = ox * fx + oz * fz; if (df > -3 && Math.abs(dl) < 3.2) desired += (dl >= 0 ? -1 : 1) * 0.25;
     }
     let err = wrapAngle(desired - c.h); speedT *= clamp(1.15 - Math.abs(err) / 1.5, 0.3, 1);
+    if (NET.on && (!c.direct || dist > 25) && Math.abs(err) > 1.2) speedT = Math.min(speedT, 7);                         // (the new city's streets are narrower than the grid's: turning round, slow right down)
     if (chase && dist < 30 && p.speed > 3 && !p.onFoot) speedT = Math.max(speedT, p.speed * 1.08);   // close in on the player and ram
     if (c.follow) {                                                                                     // a patrol car pulling someone over: up behind them, matching their speed, stopping where it is told (stop.js)
       const G = this.stopGoal, v = G ? G.v || 0 : 0; speedT = Math.min(speedT, dist < 2.5 ? 0 : v + (dist - 2.5) * (G && G.park ? 0.7 : 1.1));
@@ -449,7 +477,7 @@ export class PoliceChase {
   update(dt, p, traffic, inp) {
     const rnd = () => this.rnd();
     if (!this.active) return;
-    this.pulse += dt;
+    this.pulse += dt; navTick(dt);
     if (this.mode === 'stop') { this.updateStop(dt, p, traffic); return; }
     if (this.result !== 'running') {
       this.endT += dt; this.shake *= Math.exp(-3 * dt); this.damageFlash *= Math.exp(-2 * dt);
@@ -495,7 +523,7 @@ export class PoliceChase {
       this.updateCop(c, dt, p, traffic, gx, gz, this.spotted);
       if (this.spotted && !this.solo) this.carFire(c, dt, p);          // (one patrol car after a driver who would not stop does not open fire)
       const farAway = Math.hypot(c.x - p.x, c.z - p.z) > 480, dead = c.wreck && c.burn > 24;
-      if (dead || (!c.wreck && (farAway || c.stuck > 3))) {
+      if (dead || (!c.wreck && (farAway || c.stuck > 3 || c.offT > 2.5))) {
         if (c.wreck) { this.cops[i] = this.cops[this.cops.length - 1]; this.cops.pop(); continue; }
         const kind = c.kind, hp = c.hp, n = this.spawnCop(p, kind, this.spotted); n.hp = hp; this.cops.pop(); this.cops[i] = n;
       }

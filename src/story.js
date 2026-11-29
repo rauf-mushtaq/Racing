@@ -20,6 +20,7 @@ import { VENUES } from './venues.js';
 import { AIRFIELD } from './world.js';
 import { SP, N, hw, laneOffset } from './grid.js';
 import { clamp, wrapAngle, hash3 } from './util.js';
+import { NET, NODES, EDGES, laneSpot, nearestRoad } from './roadnet.js';
 
 // ---- The people -------------------------------------------------------------------------------------------------------------------------------------
 // key: the person model (people.js) they are drawn with; col: the colour of their name in the subtitles.
@@ -215,6 +216,13 @@ class Target {
   constructor(env, mesh, x, z, h, o) {
     this.env = env; this.mesh = mesh; this.hp = this.maxHp = o.hp || 100; this.base = o.speed || 22; this.v = 0; this.wreck = false; this.hitT = 0; this.farT = 0;
     this.seed = Math.round(x * 3 + z * 7); this.path = []; this.cum = [0]; this.s = 0;
+    if (NET.on && Math.abs(x) < 2200 && Math.abs(z) < 2200) {                                       // the new city: along its streets (extendNet)
+      const R = nearestRoad(x, z); if (R) {
+        const e = R.e, d = e.tx[R.i] * Math.sin(h) + e.tz[R.i] * Math.cos(h) >= 0 ? 1 : -1, sp = laneSpot(x, z, h);
+        this.net = { e, dir: d, s: e.s[R.i] + (e.s[R.i + 1] - e.s[R.i]) * R.t }; this.path.push([sp.x, sp.z]); this.k = 0; this.extendNet(6);
+        this.x = sp.x; this.z = sp.z; this.h = sp.h; return;
+      }
+    }
     // Start at the nearest street line through (x, z), heading along it the way h points, towards the next corner ahead.
     const ix = Math.round(x / SP), iz = Math.round(z / SP), alongZ = Math.abs(x - ix * SP) < Math.abs(z - iz * SP);
     let p0;
@@ -240,6 +248,25 @@ class Target {
       this.dir = b; this.node = [nd[0] + b[0], nd[1] + b[1]];
     }
   }
+  // The new city: on along the street it is on to the junction at its end, through it (round a roundabout's island) and into a street chosen there.
+  extendNet(n) {
+    const lp = (E, i, d) => { const off = E.median + (E.hw - E.median) * (E.lanes > 1 ? 0.62 : 0.5); return [E.x[i] - E.tz[i] * d * off, E.z[i] + E.tx[i] * d * off]; };
+    for (let q = 0; q < n; q++) {
+      const { e, dir, s: s0 } = this.net, endN = NODES[dir > 0 ? e.b : e.a], startN = NODES[dir > 0 ? e.a : e.b];
+      for (let k = 0; k < e.n; k++) {
+        const i = dir > 0 ? k : e.n - 1 - k; if (dir > 0 ? e.s[i] <= s0 + 2 : e.s[i] >= s0 - 2) continue;
+        if (Math.hypot(e.x[i] - endN.x, e.z[i] - endN.z) < endN.r * 0.85 || Math.hypot(e.x[i] - startN.x, e.z[i] - startN.z) < startN.r * 0.85) continue;
+        this.push(lp(e, i, dir));
+      }
+      const opts = endN.edges.filter(id => id !== e.id), nx = opts.length ? EDGES[opts[Math.floor(hash3(endN.id, this.seed, this.k++) * opts.length)]] : e, nd = nx.a === endN.id ? 1 : -1;
+      if (endN.kind === 'round') {
+        const R = endN.island + 3.2, L = this.path[this.path.length - 1], j = nd > 0 ? Math.min(nx.n - 1, 4) : Math.max(0, nx.n - 5), a0 = Math.atan2(L[1] - endN.z, L[0] - endN.x);
+        let sw = a0 - Math.atan2(nx.z[j] - endN.z, nx.x[j] - endN.x); while (sw <= 0.2) sw += Math.PI * 2;
+        const m = Math.max(2, Math.ceil(sw / 0.3)); for (let k = 1; k <= m; k++) { const a = a0 - sw * k / m; this.push([endN.x + Math.cos(a) * R, endN.z + Math.sin(a) * R]); }
+      }
+      this.net = { e: nx, dir: nd, s: nd > 0 ? 0 : nx.length };
+    }
+  }
   push(p) { const l = this.path[this.path.length - 1]; this.path.push(p); this.cum.push(this.cum[this.cum.length - 1] + Math.hypot(p[0] - l[0], p[1] - l[1])); }
   at(s, out) {
     let i = 0; while (i < this.cum.length - 2 && this.cum[i + 1] < s) i++;
@@ -250,7 +277,7 @@ class Target {
     const E = this.env; this.hitT -= dt;
     if (this.wreck) { this.v *= Math.exp(-dt * 2.5); }
     else {
-      if (this.cum[this.cum.length - 1] - this.s < 400) this.extend(4);
+      if (this.cum[this.cum.length - 1] - this.s < 400) { if (this.net) this.extendNet(3); else this.extend(4); }
       // Slow for the next corner; keep a little ahead of you (not so far that the chase is lost at once, not so close that it is caught at once).
       const p = [0, 0], i = this.at(this.s, p), next = this.cum[Math.min(i + 1, this.cum.length - 1)], toCorner = next - this.s;
       const d = Math.hypot(P.x - this.x, P.z - this.z), band = d > 140 ? 0.55 : d > 80 ? 0.8 : d < 20 ? 1.12 : 1;

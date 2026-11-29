@@ -87,7 +87,7 @@ export class AudioEngine {
   }
   // A short noise burst through a filter: the building block of the gunfire, explosions and the missile. `at` = [x, y, z] puts it in the street.
   burst(f0, f1, dur, vol, type = 'bandpass', q = 1, at = null) {
-    if (!this.ctx) return;
+    if (!this.ctx || !Number.isFinite(f0 + f1 + dur + vol)) return;                    // (a bad number from a collision is no reason to stop the game)
     const t = this.ctx.currentTime, src = this.ctx.createBufferSource(); src.buffer = this.buf;
     const f = this.ctx.createBiquadFilter(); f.type = type; f.Q.value = q; f.frequency.setValueAtTime(f0, t); f.frequency.exponentialRampToValueAtTime(f1, t + dur);
     const g = this.ctx.createGain(); g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.001, t + dur);
@@ -151,7 +151,7 @@ export class AudioEngine {
     if (key === 'shotgun') for (let i = 0; i < 6; i++) click(0.2 + i * (dur - 0.5) / 6, 2400); else { click(0.25, 2200); click(dur * 0.55, 3600); click(dur - 0.15, 2800); }
   }
   boom(power = 1, x, y, z) {
-    if (!this.ctx) return; const at = x === undefined ? null : [x, y, z];
+    if (!this.ctx || !Number.isFinite(power)) return; if (x !== undefined && !Number.isFinite(x + y + z)) x = undefined; const at = x === undefined ? null : [x, y, z];
     this.burst(900 * power, 60, 0.9 + power * 0.5, 0.9, 'lowpass', 0.7, at);
     const t = this.ctx.currentTime, o = this.ctx.createOscillator(), g = this.ctx.createGain();
     o.type = 'sine'; o.frequency.setValueAtTime(95, t); o.frequency.exponentialRampToValueAtTime(28, t + 0.7);
@@ -159,7 +159,7 @@ export class AudioEngine {
     o.connect(g); if (at) { const pn = this.ctx.createPanner(); pn.panningModel = 'equalpower'; pn.distanceModel = 'inverse'; pn.refDistance = 14; pn.rolloffFactor = 0.9; pn.maxDistance = 900; if (pn.positionX) { pn.positionX.value = x; pn.positionY.value = y; pn.positionZ.value = z; } else pn.setPosition(x, y, z); g.connect(pn); pn.connect(this.comp); } else g.connect(this.comp); o.start(t); o.stop(t + 0.85);
   }
   thump(strength) {
-    if (!this.ctx) return;
+    if (!this.ctx || !Number.isFinite(strength)) return;
     const t = this.ctx.currentTime, src = this.ctx.createBufferSource(); src.buffer = this.buf;
     const f = this.ctx.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = 600;
     const g = this.ctx.createGain(); const v = Math.min(0.9, strength);

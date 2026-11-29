@@ -552,7 +552,7 @@ export const SIGN_NAMES = ['DINER', 'TACOS', 'MOTEL', 'DONUTS', 'PIZZA', 'COFFEE
 // The last four cells of the atlas are for the civic buildings: a bank, a hotel, a cinema, a cash machine.
 export const SPECIAL_NAMES = ['PETROL', '24H SHOP', 'JEWELLER', 'MUSEUM', 'BANK', 'HOTEL', 'CINEMA', 'ATM'];       // (cells 24 to 31: the four places you can walk into, then the bank, hotel, cinema and cash machine)
 const SPECIAL_SCHEMES = [{ bg: '#b0121a', fg: '#ffffff', glow: '#ffd27a' }, { bg: '#0b5a30', fg: '#ffffff', glow: '#9dffb8' }, { bg: '#0c0a10', fg: '#f4d27a', glow: '#f4d27a' }, { bg: '#2a1442', fg: '#ffe3a8', glow: '#d9a6ff' }, { bg: '#0d3b2a', fg: '#f2d27a', glow: '#f2d27a' }, { bg: '#101a3a', fg: '#f4e2a8', glow: '#f4e2a8' }, { bg: '#1a0a1c', fg: '#ff5ac8', glow: '#ff5ac8' }, { bg: '#0a3c8c', fg: '#ffffff', glow: '#9fd0ff' }];
-const EXTRA_NAMES = { 18: 'PAWN SHOP', 19: 'PHARMACY', 20: 'CASINO' };          // (cells 18 to 20: the pawn shops', pharmacies' and casinos' own signs)
+const EXTRA_NAMES = { 12: 'ART GALLERY', 16: 'LIQUOR', 17: 'ELECTRONICS', 18: 'PAWN SHOP', 19: 'PHARMACY', 20: 'CASINO', 21: 'CASH EXCHANGE' };          // (cells 18 to 20: the pawn shops', pharmacies' and casinos' own signs)
 export function signAtlas() {
   const [c, g] = mk(2048, 2048);
   const schemes = [

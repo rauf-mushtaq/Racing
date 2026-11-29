@@ -15,6 +15,7 @@ import { buildSky, placeSun, SUN_DIR, LIGHT_DIR, applyHDRI } from './sky.js';
 import { Motes } from './motes.js';
 import { Birds } from './birds.js';
 import { DOFPass } from './dof.js';
+import { GRIME } from './paintfx.js';
 import { City, SP, N, EDGE, laneOffset, queryColliders, signalState, breakProp, WETNESS, FACADE } from './city.js';
 import { groundAt, ROADS, BUNKERS, AIRFIELD, WORLD_LIM, isWater, SEA_Y } from './world.js';
 import { blockRect, HELIPAD_BLOCK, hw } from './grid.js';
@@ -280,7 +281,7 @@ function applyVolume() { audio.setVolume(settings.volume, settings.sound); chase
 const START = { x: laneOffset(0, 1), z: 3 * SP - 60, h: Math.PI };
 // The new city (Settings → City → New, or ?newcity in the address): the streets of roadnet.js instead of the grid. While it is being built it has its
 // roads and land only, so there is no traffic or crowd in it yet, and the story waits for the classic city.
-NET.on = settings.city === 'new' || /[?&]newcity\b/.test(location.search);
+NET.on = /[?&]newcity\b/.test(location.search) || (settings.city === 'new' && !/[?&]classic\b/.test(location.search));      // (?classic: the grid, whatever the setting: the tests of the grid city use it)
 if (NET.on) { hookBridges(); const s = laneSpot(START.x, START.z, START.h); START.x = s.x; START.z = s.z; START.h = s.h; }
 // (the side of the road the pavement is on, from the start: on the right of the way the car faces)
 const startSide = (d, back = 0) => ({ x: START.x - Math.cos(START.h) * d - Math.sin(START.h) * back, z: START.z + Math.sin(START.h) * d - Math.cos(START.h) * back });
@@ -482,15 +483,30 @@ function addFlare() {
 }
 
 // Rain (a setting that takes effect at once): streaks falling past the camera, wet shiny roads and pavements, thicker haze, the sound of it.
+// How wet the streets are (0..1): it rises within half a minute of rain starting, and when it stops the streets dry slowly, over about four minutes
+// (the puddles shrink from their edges, the deepest last, and the tarmac loses its shine), as real ones do. Cars get dusty in dry weather and the rain
+// washes them (GRIME, paintfx.js).
+const weather = { wet: -1 };
+function applyWetness(k) {
+  if (!city || !city.mat) return; weather.wet = k;
+  const a = city.mat.asphalt, w = city.mat.walk, L = (p, q) => p + (q - p) * k;
+  // With ray-traced reflections the wet road mirrors the street itself, so it needs less of the sky's help (and is a touch glossier).
+  a.roughness = L(0.79, Q.ssr ? 0.34 : 0.4); a.envMapIntensity = L(0.85, Q.ssr ? 1.3 : 2.0); a.normalScale.setScalar(L(0.55, 0.4));
+  WETNESS.wet.value = k; w.roughness = L(0.92, 0.6); w.envMapIntensity = L(1, 1.5);
+}
+function weatherStep(dt) {
+  const on = !!settings.rain, want = on || TOD.wet ? 1 : 0, k = weather.wet < 0 ? want : weather.wet;
+  const nk = want > k ? Math.min(want, k + dt / 25) : Math.max(want, k - dt / 240);
+  if (nk !== weather.wet) applyWetness(nk);
+  GRIME.dust.value = on ? Math.max(0, GRIME.dust.value - dt / 40) : Math.min(0.55, GRIME.dust.value + dt / 900);
+  if (on) GRIME.mud.value = Math.max(0, GRIME.mud.value - dt / 60);
+}
 function applyWeather() {
   const on = !!settings.rain;
   if (rain) rain.visible = on;
   if (city && city.mat) {
-    const a = city.mat.asphalt, w = city.mat.walk, wet = on || !!TOD.wet;
-    // With ray-traced reflections the wet road mirrors the street itself, so it needs less of the sky's help (and is a touch glossier).
-    a.roughness = wet ? (Q.ssr ? 0.34 : 0.4) : 0.79; a.envMapIntensity = wet ? (Q.ssr ? 1.3 : 2.0) : 0.85; a.normalScale.setScalar(wet ? 0.4 : 0.55);
-    WETNESS.wet.value = wet ? 1 : 0; WETNESS.damp.value = on && !TOD.wet ? 1 : 0; WETNESS.rip.value = on ? 1 : 0;
-    w.roughness = wet ? 0.6 : 0.92; w.envMapIntensity = wet ? 1.5 : 1;
+    if (weather.wet < 0) applyWetness(on || TOD.wet ? 1 : 0);
+    WETNESS.damp.value = on && !TOD.wet ? 1 : 0; WETNESS.rip.value = on ? 1 : 0;
   }
   if (scene.fog) scene.fog.density = TOD.fogDensity * (on ? 1.7 : 1);
   audio.rain(on ? 0.05 : 0);
@@ -1004,7 +1020,7 @@ function resetCar(x, z, h) {
 }
 
 function startFree() {
-  if (NET.on) setTimeout(() => hud.toast('THE NEW CITY (PREVIEW): STREETS ONLY SO FAR. BUILDINGS, TRAFFIC AND SHOPS ARE COMING', 5), 1500);
+  if (NET.on) setTimeout(() => hud.toast('THE NEW CITY: CURVING STREETS, ROUNDABOUTS AND BRIDGES. THE SHOPS, BANKS, GYMS AND THE STORY ARE ALL HERE', 5), 1500);
   endChase(); game.route = null; gates.clear();
   if (game.state === 'menu') {
     // Free roam starts on foot: the car is parked at the kerb and you are on the pavement beside it.
@@ -1014,7 +1030,6 @@ function startFree() {
 }
 
 function startEvent(ev) {
-  if (NET.on) { hud.toast('THE RACES ARE IN THE CLASSIC CITY UNTIL THE NEW ONE IS FINISHED (MAIN MENU: CLASSIC CITY)', 4); return; }
   if (story) story.abandon();
   if (game.craft) leaveCraft(true);
   endChase(); swapCar('hero'); game.onFoot = false; walker.show(false);
@@ -1190,8 +1205,8 @@ function pauseStory() {
 }
 // The button on the main menu that switches between the classic city and the new one (it is a setting too: Settings → City). The page loads again in the other.
 { const b = $('city-btn'); if (b) {
-  b.innerHTML = NET.on ? 'CLASSIC CITY<small>Back to the grid: buildings, traffic, shops and the story</small>' : 'NEW CITY<small>Preview: curving streets, roundabouts, bridges (no buildings or traffic yet)</small>';
-  b.addEventListener('click', () => { settings.city = NET.on ? 'classic' : 'new'; save(); const u = new URL(location.href); u.searchParams.delete('newcity'); location.replace(u.toString()); });
+  b.innerHTML = NET.on ? 'CLASSIC CITY<small>Back to the grid</small>' : 'NEW CITY<small>Curving streets, roundabouts, bridges: buildings, traffic, police, shops and the story</small>';
+  b.addEventListener('click', () => { settings.city = NET.on ? 'classic' : 'new'; save(); const u = new URL(location.href); u.searchParams.delete('newcity'); u.searchParams.delete('classic'); location.replace(u.toString()); });
 } }
 $('p-abandon') && $('p-abandon').addEventListener('click', () => { if (story) story.abandon(); togglePause(); });
 input.on('pause', togglePause);
@@ -1262,7 +1277,7 @@ let acc = 0;
 const NO_INPUT = { steer: 0, gas: 0, brake: 0, handbrake: false, nitro: false, analog: true, sens: 1, device: 'keyboard' };
 
 function onHit(j, px, pz) {
-  if (j < 900) return;
+  if (!(j >= 900)) return;
   const s = Math.min(1, j / 25000);
   if (game.chaseOn && !game.onFoot) police.playerHit(j, car.s.mass);
   audio.thump(0.2 + s);
@@ -1363,7 +1378,7 @@ function buildingNear(x = walker.x, z = walker.z, h = walker.h) {
   queryColliders(x, z, 1.6, _bq); const fx = Math.sin(h), fz = Math.cos(h); let best = null, bd = 1.35;
   for (const c of _bq) {
     if (c.brk) continue; let px, pz, cx, cz;
-    if (c.type === 'box') { if (Math.min(c.x1 - c.x0, c.z1 - c.z0) < 5.5) continue; px = clamp(x, c.x0, c.x1); pz = clamp(z, c.z0, c.z1); cx = (c.x0 + c.x1) / 2; cz = (c.z0 + c.z1) / 2; }
+    if (c.type === 'box') { if ((c.size ?? Math.min(c.x1 - c.x0, c.z1 - c.z0)) < 5.5) continue; px = clamp(x, c.x0, c.x1); pz = clamp(z, c.z0, c.z1); cx = c.bc ? c.bc[0] : (c.x0 + c.x1) / 2; cz = c.bc ? c.bc[1] : (c.z0 + c.z1) / 2; }      // (bc, size: a turned building of the new city, in strips: newcity.js)
     else if (c.type === 'circ') { if (c.r < 5.5) continue; const d0 = Math.hypot(x - c.x, z - c.z) || 1; px = c.x + (x - c.x) / d0 * c.r; pz = c.z + (z - c.z) / d0 * c.r; cx = c.x; cz = c.z; }
     else continue;
     const dx = px - x, dz = pz - z, d = Math.hypot(dx, dz); if (d > bd || d < 1e-3) continue;
@@ -1650,21 +1665,30 @@ function applyBlend(dt) {
   camera.position.lerpVectors(blend.pos, camera.position, k); camera.quaternion.slerpQuaternions(blend.quat, camera.quaternion, k); camera.fov = lerp(blend.fov, camera.fov, k); camera.updateProjectionMatrix();
 }
 
-function wheelFx(pose) {
+const SOFT = { grass: 1, sand: 1, dirt: 1, snow: 1, gravel: 1, mud: 1, lakebed: 1 };
+let mineMesh = null;
+function wheelFx(pose, dt = 0) {
   const c = Math.cos(pose.h), s = Math.sin(pose.h);
   const moving = car.speed > 3;
-  let i = 0;
+  let i = 0, soft = 0;
+  if (mineMesh !== carMesh) {                                                                    // (the car you drive is the one that gets muddy)
+    if (mineMesh) mineMesh.traverse(o => { for (const m of [].concat(o.material || [])) if (m.userData.mine) m.userData.mine.value = 0; });
+    mineMesh = carMesh; if (carMesh) carMesh.traverse(o => { for (const m of [].concat(o.material || [])) if (m.userData.mine) m.userData.mine.value = 1; });
+  }
   for (const w of carMesh.userData.wheels) {
     const wi = car.wheels[(w.front ? 0 : 2) + (w.side > 0 ? 0 : 1)];
     const dm = carMesh.userData.dims, lx = w.side * dm.track / 2, lz = w.front ? dm.wzf : dm.wzr;
     const wx = pose.x + c * lx + s * lz, wz = pose.z - s * lx + c * lz;
     const slide = Math.max(Math.abs(wi.slipA) - 0.14, 0) * 3 + Math.max(Math.abs(wi.slipK) - 0.18, 0) * 2;
     const on = moving && wi.contact && !wi.grass && slide > 0.05;
+    const onSoft = moving && wi.contact && SOFT[wi.kind]; if (onSoft) soft++;
+    fx.track(i, wx, wi.ground, wz, !!onSoft && !game.onFoot, wi.kind);                               // (tyre tracks pressed into grass, sand, dirt and snow)
     fx.skid(i++, wx, wi.ground, wz, on);
     if (on && Math.random() < 0.5) {
       const v = car.worldVel(); fx.puff(wx, wi.ground, wz, slide * 1.5, v[0], v[1]);
     }
   }
+  if (soft && !game.onFoot && !settings.rain) GRIME.mud.value = Math.min(1, GRIME.mud.value + dt * soft * Math.min(1, car.speed / 15) / 50);   // (thrown up from the wheels: about a minute off the road and it is filthy)
 }
 
 // Secret places are found by driving up to them; they then show on the map.
@@ -1824,7 +1848,7 @@ function tickBody(dt) {
     prof.mark('traffic');
     peds.update(dt, F, camera, sig);
     if (brawl) { brawl.update(dt); brawlHud(dt); }
-    if (story && st === 'free' && !NET.on) story.update(dt);
+    if (story && st === 'free') story.update(dt);
     if (buskers) buskers.update(dt, F, camera);
     prof.mark('peds');
     if (!foot && car.speed > 13 && (game.scareT = (game.scareT || 0) - dt) <= 0) { game.scareT = 0.35; peds.scare(car.x + Math.sin(car.h) * 9, car.z + Math.cos(car.h) * 9, 9, 3); }
@@ -1849,7 +1873,7 @@ function tickBody(dt) {
   const pose = updateCarMesh(dt, alpha);
   if (seated && craft) { const show = !craft.ud.noRider; seated.show(show); if (show) seated.update(st === 'paused' || st === 'map' ? 0 : dt, { steer: (raw.foot && raw.foot.mx) || 0, w: craft.w, throttle: Math.max(0, (raw.foot && raw.foot.my) || 0), brake: 0 }); }
   else if (seated) { const show = !game.onFoot && st !== 'menu' && st !== 'loading' && game.camMode !== 2 && carMesh.visible; seated.show(show); if (show) seated.update(st === 'paused' || st === 'map' ? 0 : dt, { steer: car.steer / (car.s.steerMax || 0.6), w: car.w, throttle: car.throttle, brake: car.brakeIn }); }
-  if (st !== 'paused' && st !== 'map') { wheelFx(pose); fx.update(dt); }
+  if (st !== 'paused' && st !== 'map') { wheelFx(pose, dt); fx.update(dt); weatherStep(dt); }
   camera.updateMatrixWorld(); camFrustum.setFromProjectionMatrix(projScreen.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
   traffic.render(F, camFrustum);
   if (grass) grass.update(performance.now() / 1000, camera.position.x, camera.position.z);
@@ -1953,4 +1977,4 @@ function simulate(secs, inp, shaped = false) {
   }
   car.px = car.x; car.pz = car.z; car.ph = car.h;
 }
-if (DEBUG) window.__game = { get story() { return story; }, sidewalkSpot, planeCrash, startClimb, liftToRoof, offRoof, buyRide, roofThings, get rides() { return rides; }, leaveCraft, takeRide, get craft() { return game.craft; }, get dealer() { return dealer; }, chooseCar, driveOut, garageCars, get heroSpec() { return heroSpec; }, get ventoMesh() { return ventoMesh; }, left, carToTake, takeCar, homeCar, isHome, stolen, get stop() { return stop; }, get jail() { return jail; }, arrest, report, released, get gym() { return gym; }, get brawl() { return brawl; }, knockedOut, get dof() { return dofPass; }, get motes() { return motes; }, get birds() { return birds; }, get composer() { return composer; }, get heist() { return heist; }, hurtPlayer, bankCarried, venueNear, buildingNear, get visit() { return visit; }, VENUE_TYPES, get interior() { return interior; }, enterVenue, leaveVenue, get melee() { return melee; }, assault, bench, startBench, get bigmap() { return bigmap; }, toggleMap, teleportTo, snapToRoad, spotClear, teleportWhy, get heli() { return heli; }, get seated() { return seated; }, prof, guard, applyGuard, GPU_LADDER, CPU_LADDER, get arsenal() { return arsenal; }, get officers() { return officers; }, simulate, driver, input, tick, game, get walker() { return walker; }, get footCam() { return footCam; }, enterCar, leaveCar, setState, toMenu, get hud() { return hud; }, crime, startWanted, resumeFreeRoam, get debris() { return debris; }, get peds() { return peds; }, get worldFx() { return worldFx; }, startChase, endChase, swapCar, get police() { return police; }, get carMesh() { return carMesh; }, get gtMesh() { return gtMesh; }, get heroMesh() { return heroMesh; }, car, Q, get grade() { return grade; }, get ao() { return aoPass; }, get gi() { return giPass; }, SSR, applyWeather, get grass() { return grass; }, get structures() { return structures; }, get towns() { return towns; }, get river() { return river; }, get landmarks() { return landmarks; }, get buskers() { return buskers; }, get city() { return city; }, get terrain() { return terrain; }, get traffic() { return traffic; }, camera, scene, renderer, startEvent, startFree, EVENTS, settings };
+if (DEBUG) window.__game = { get story() { return story; }, sidewalkSpot, planeCrash, startClimb, liftToRoof, offRoof, buyRide, roofThings, get rides() { return rides; }, leaveCraft, takeRide, get craft() { return game.craft; }, get dealer() { return dealer; }, chooseCar, driveOut, garageCars, get heroSpec() { return heroSpec; }, get ventoMesh() { return ventoMesh; }, left, carToTake, takeCar, homeCar, isHome, stolen, get stop() { return stop; }, get jail() { return jail; }, arrest, report, released, get gym() { return gym; }, get brawl() { return brawl; }, knockedOut, get dof() { return dofPass; }, get motes() { return motes; }, get birds() { return birds; }, get composer() { return composer; }, get heist() { return heist; }, hurtPlayer, bankCarried, venueNear, buildingNear, get visit() { return visit; }, VENUE_TYPES, get interior() { return interior; }, enterVenue, leaveVenue, get melee() { return melee; }, assault, bench, startBench, get bigmap() { return bigmap; }, toggleMap, teleportTo, snapToRoad, spotClear, teleportWhy, get heli() { return heli; }, get seated() { return seated; }, prof, guard, applyGuard, GPU_LADDER, CPU_LADDER, get arsenal() { return arsenal; }, get officers() { return officers; }, simulate, driver, input, tick, game, get walker() { return walker; }, get footCam() { return footCam; }, enterCar, leaveCar, setState, toMenu, get hud() { return hud; }, crime, startWanted, resumeFreeRoam, get debris() { return debris; }, get fx() { return fx; }, weather, GRIME, get peds() { return peds; }, get worldFx() { return worldFx; }, startChase, endChase, swapCar, get police() { return police; }, get carMesh() { return carMesh; }, get gtMesh() { return gtMesh; }, get heroMesh() { return heroMesh; }, car, Q, get grade() { return grade; }, get ao() { return aoPass; }, get gi() { return giPass; }, SSR, applyWeather, get grass() { return grass; }, get structures() { return structures; }, get towns() { return towns; }, get river() { return river; }, get landmarks() { return landmarks; }, get buskers() { return buskers; }, get city() { return city; }, get terrain() { return terrain; }, get traffic() { return traffic; }, camera, scene, renderer, startEvent, startFree, EVENTS, settings };

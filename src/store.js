@@ -10,7 +10,7 @@ const defaults = {
   rt2: 'auto',          // ray tracing: 'auto' (off on an iPad or iPhone, where it showed coloured speckle) | 'full' | 'refl' (reflections only) | 'off'
   units: 'kmh',
   abs: true, tcs: true, esp: true,
-  city: 'classic',      // 'classic': the grid | 'new': the new city's streets (roadnet.js, newcity.js), while it is being built
+  city: 'new',          // 'new': the new city's streets (roadnet.js, newcity.js) | 'classic': the old grid
   handling: 'arcade',   // 'arcade': easy, forgiving handling (grippy, turns where you point it, quick to stop) | 'sim': the full tyre model as it is
   auto: true,           // automatic gearbox
   steerAssist: true,
@@ -39,6 +39,8 @@ catch (e) { data = { ...defaults }; }
 
 // The Golden Hour look is new: everyone starts there once, then their choice sticks.
 if (data.todV !== 2) { data.tod = 'golden'; data.todV = 2; }
+// The new city is finished: everyone starts there once (the CLASSIC CITY button on the main menu goes back to the grid), then their choice sticks.
+if (data.cityV !== 2) { data.city = 'new'; data.cityV = 2; }
 export const settings = data;
 export function save() {
   try { localStorage.setItem(KEY, JSON.stringify(settings)); } catch (e) { /* storage blocked */ }

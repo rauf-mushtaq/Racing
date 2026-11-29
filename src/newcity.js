@@ -7,11 +7,15 @@ import * as THREE from 'three';
 import { NET, EDGES, NODES, roadSdf, nearestRoad, nodeNear, onBridge } from './roadnet.js';
 import { riverSdf, inRiverBox, WATER_Y, BRIDGE_HOOK } from './rivercourse.js';
 import { quadToward, ccw, offsetPoly } from './geom.js';
-import { lotsIn } from './netlots.js';
+import { lotsIn, zoneOf, netLots } from './netlots.js';
+import { addCollider, removeColliders } from './city.js';
+import { buildVenue, venueKindFor, VENUE_HOOK, placeVenue } from './venues.js';
+import { heightBL } from './hills.js';
+import { hash3 } from './util.js';
 
 export const CURB = 0.15, MEDIAN_H = 0.18, PAVE = 4.5;
 const WHITE = new THREE.Color(1, 1, 1), LINE_W = new THREE.Color(0.9, 0.9, 0.86), LINE_Y = new THREE.Color(0.92, 0.7, 0.2), DECK = new THREE.Color(0.62, 0.6, 0.57), RAIL = new THREE.Color(0.35, 0.37, 0.4);
-const GRASS = new THREE.Color(0.95, 1, 0.9);
+const GRASS = new THREE.Color(0.95, 1, 0.9), PLAZA = new THREE.Color(0.84, 0.82, 0.78);
 const UV4 = [[0, 0], [1, 0], [1, 1], [0, 1]];
 
 // ---- The bridges answer for the river (rivercourse.js asks) ------------------------------------------------------------------------------------------------
@@ -29,7 +33,7 @@ export function netSurface(x, z) {
   }
   const f = roadSdf(x, z);
   if (f < 0) { const r = nearestRoad(x, z); if (r && r.e.median && r.d < r.e.median && medianHere(r)) return set(MEDIAN_H, true); return set(0, false); }
-  return set(CURB, f > PAVE + 0.5);
+  return set(CURB, f > PAVE + 0.5 && zoneOf(x, z) !== 'down');
 }
 // Is the median of this road there at this point (it stops short of the junctions at either end)?
 function medianHere(r) { const e = r.e, s = e.s[r.i] + (e.s[r.i + 1] - e.s[r.i]) * r.t, A = NODES[e.a], B = NODES[e.b]; return s > A.r + 8 && s < e.length - B.r - 8; }
@@ -50,7 +54,7 @@ export function* netRegion(city, ctx, x0, z0, x1, z1, addCollider, brkKey) {
         const idx = t ? [0, 2, 3] : [0, 1, 2], P = idx.map(k => [x0 + (i + (k === 1 || k === 2 ? 1 : 0)) * C, z0 + (j + (k >= 2 ? 1 : 0)) * C, v[k], 0]);
         const walk = clipBand(P, 0, PAVE), lawn = clipBand(P, PAVE, 1e9);
         if (walk.length >= 3) { G.walk.cap(ccw(walk.map(p => [p[0], p[1]])), CURB, 6, WHITE); kerbs(G, walk); }
-        if (lawn.length >= 3) { G.park.cap(ccw(lawn.map(p => [p[0], p[1]])), CURB + 0.01, 18, GRASS); kerbs(G, lawn); }
+        if (lawn.length >= 3) { if (zoneOf(P[0][0], P[0][1]) === 'down') G.walk.cap(ccw(lawn.map(p => [p[0], p[1]])), CURB, 6, PLAZA); else G.park.cap(ccw(lawn.map(p => [p[0], p[1]])), CURB + 0.01, 18, GRASS); kerbs(G, lawn); }      // (downtown: paved squares between the towers, not lawn)
       }
     }
     if (over()) yield;
@@ -117,13 +121,20 @@ export function* netRegion(city, ctx, x0, z0, x1, z1, addCollider, brkKey) {
     }
     if (over()) yield;
   }
-  // -- The buildings: one on each plot whose middle is in this region (netlots.js), set back a metre from its edges.
+  // -- The buildings: on each plot whose middle is in this region (netlots.js), the old city's own buildings, places and houses (the same detail: the
+  // shop fronts, the doors you walk in at, the balconies and the roofs), each built square-on and turned to face its street (rotBuild).
   for (const P of lotsIn(x0, z0, x1, z1)) {
     let a = P.seed >>> 0; const rnd = () => { a = (a + 0x6D2B79F5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
     let bx0 = 1e9, bx1 = -1e9, bz0 = 1e9, bz1 = -1e9; for (const [x, z] of P.P) { bx0 = Math.min(bx0, x); bx1 = Math.max(bx1, x); bz0 = Math.min(bz0, z); bz1 = Math.max(bz1, z); }
     ctx.setLot({ x0: bx0, x1: bx1, z0: bz0, z1: bz1 });
-    const inner = offsetPoly(ccw(P.P), -1.0); if (inner.length < 3) continue;
-    city.polyBuilding(ctx, ccw(inner), P.zone, Math.max(Math.abs(P.cx), Math.abs(P.cz)), rnd);
+    const d = Math.max(Math.abs(P.cx), Math.abs(P.cz)), e = EDGES[P.edge];
+    rotBuild(city, ctx, P, e, (lot, faces) => {
+      const what = netKindOf(P, lot, faces);
+      if (what.venue) return buildVenue(city, ctx, lot, faces, P.zone, what.venue, rnd);
+      if (what.civic) return city.civic(ctx, lot, faces, P.zone, what.civic, rnd);
+      if (what.house) return city.addHouse(ctx, lot, faces, rnd);
+      city.addBuilding(ctx, lot, faces, P.zone, d, e.cls === 'arterial', rnd);
+    });
     if (over()) yield;
   }
   // -- The roundabouts: a ring of dashes round the island, and the island planted (a palm in the middle, bushes round it); a cul-de-sac's turning circle.
@@ -159,3 +170,82 @@ function kerbs(G, poly) {
   }
 }
 export { NET, nodeNear };
+
+// ---- Building square-on, then turning it to face the street ---------------------------------------------------------------------------------------------
+// The old city's builders (city.js, venues.js) build on rectangles that line up with the axes, facing one way. A plot of the new city is a rectangle at
+// any angle, its front to the road. So: build on the same rectangle turned square (centred where the plot is, its front facing -z), then turn everything
+// that was made (the vertices and normals of every mesh, the colliders, the hedges, signs and bushes, the places' doors and what they know of their front)
+// about the plot's middle to the plot's own angle. A box collider at an angle is cut into strips 1.5 m wide that line up with the axes (as polyBuilding's).
+const GROUND_KEYS = new Set(['nroad', 'walk', 'curb', 'park', 'mark', 'amark', 'acurb', 'lot']);
+function rotBuild(city, ctx, P, e, fn) {
+  const fx = Math.sin(P.h), fz = Math.cos(P.h), c = -fz, s = fx, cx = P.cx, cz = P.cz, phi = Math.atan2(s, c);
+  const R = (x, z) => [cx + (x - cx) * c - (z - cz) * s, cz + (x - cx) * s + (z - cz) * c];
+  const lot = { x0: cx - P.w / 2, x1: cx + P.w / 2, z0: cz - P.D / 2, z1: cz + P.D / 2 };
+  // (from the lot's front edge to the middle of the near lane of the road in front: where a car bought at a dealer is left)
+  const toLane = 0.6 + PAVE + e.hw - (e.median + (e.hw - e.median) * (e.lanes > 1 ? 0.74 : 0.5));
+  const faces = [{ dir: [0, -1], line: null, axis: 'z', net: true, toLane }];
+  const keys = Object.keys(ctx.gb), mark = keys.map(k => ctx.gb[k].p.length), nCol = ctx.colliders.length, Ls = {};
+  for (const k in ctx.L) Ls[k] = ctx.L[k].length;
+  const lifts = [];
+  if (ctx.hilly) for (const k of keys) if (GROUND_KEYS.has(k)) { const g = ctx.gb[k], old = g.lift; lifts.push([g, old]); g.lift = (x, y, z) => { const [X, Z] = R(x, z); return heightBL(X, Z); }; }
+  const venues = VENUE_HOOK.list = []; ctx.noRoofs = true;
+  try { fn(lot, faces); } finally { VENUE_HOOK.list = null; ctx.noRoofs = false; for (const [g, old] of lifts) g.lift = old; }
+  // The meshes.
+  keys.forEach((k, i) => {
+    const g = ctx.gb[k], p = g.p, n = g.n;
+    for (let j = mark[i]; j < p.length; j += 3) { const x = p[j] - cx, z = p[j + 2] - cz; p[j] = cx + x * c - z * s; p[j + 2] = cz + x * s + z * c; const nx = n[j], nz = n[j + 2]; n[j] = nx * c - nz * s; n[j + 2] = nx * s + nz * c; }
+  });
+  // The colliders.
+  const made = ctx.colliders.splice(nCol); removeColliders(made);
+  for (const C of made) {
+    if (C.type === 'circ') { [C.x, C.z] = R(C.x, C.z); addCollider(C, ctx.colliders); continue; }
+    const Q = [R(C.x0, C.z0), R(C.x1, C.z0), R(C.x1, C.z1), R(C.x0, C.z1)];
+    let zmin = 1e9, zmax = -1e9; for (const q of Q) { zmin = Math.min(zmin, q[1]); zmax = Math.max(zmax, q[1]); }
+    const span = z => { let lo = 1e9, hi = -1e9; for (let k = 0; k < 4; k++) { const a = Q[k], b = Q[(k + 1) % 4]; if ((a[1] <= z && b[1] >= z) || (b[1] <= z && a[1] >= z)) { const x = Math.abs(b[1] - a[1]) < 1e-6 ? a[0] : a[0] + (z - a[1]) / (b[1] - a[1]) * (b[0] - a[0]); lo = Math.min(lo, x); hi = Math.max(hi, x); } } return [lo, hi]; };
+    const st = Math.max(0.5, Math.min(1.5, (zmax - zmin) / 2)), bc = R((C.x0 + C.x1) / 2, (C.z0 + C.z1) / 2), size = Math.min(C.x1 - C.x0, C.z1 - C.z0); let first = true;      // (bc, size: the whole building's middle and its narrower side, for walking in: main.js buildingNear)
+    for (let z = zmin; z < zmax - 0.05; z += st) {
+      const za = z, zb = Math.min(zmax, z + st), [l0, h0] = span(Math.min(zmax, za + 0.001)), [l1, h1] = span(Math.max(zmin, zb - 0.001)), lo = Math.min(l0, l1), hi = Math.max(h0, h1);
+      if (!(hi - lo > 0.05)) continue;
+      const B = first ? C : { ...C }; first = false; B.x0 = lo; B.x1 = hi; B.z0 = za; B.z1 = zb; B.bc = bc; B.size = size; addCollider(B, ctx.colliders);
+    }
+  }
+  // The things set out as instances (hedges, bushes, billboards, parked cars...).
+  for (const k in ctx.L) for (let j = Ls[k]; j < ctx.L[k].length; j++) {
+    const it = ctx.L[k][j];
+    if (Array.isArray(it)) { [it[0], it[1]] = R(it[0], it[1]); if (k === 'hedges') it[4] = -phi; }
+    else if (it && typeof it.x === 'number') { [it.x, it.z] = R(it.x, it.z); if (typeof it.yaw === 'number') it.yaw -= phi; if (typeof it.h === 'number') it.h -= phi; }
+  }
+  // The places: their doors, and the dealer's cars on show and the spot where a car you buy is left.
+  const turn = (dx, dz) => [dx * c - dz * s, dx * s + dz * c];
+  for (const v of venues) {
+    if (v.turned) continue; v.turned = true; const [x, z] = R(v.x, v.z), [dx, dz] = turn(v.dx, v.dz); placeVenue(v, x, z, dx, dz);
+    if (v.show) for (const o of v.show) { [o.x, o.z] = R(o.x, o.z); o.h -= phi; }
+    if (v.handover) { [v.handover.x, v.handover.z] = R(v.handover.x, v.handover.z); v.handover.h -= phi; }
+    if (v.front) { [v.front.ax, v.front.az] = turn(v.front.ax, v.front.az); [v.front.nx, v.front.nz] = turn(v.front.nx, v.front.nz); }
+  }
+}
+
+// What goes on a plot (the same every time: it depends only on the plot): { venue } a place to rob, train in or buy from, { civic } a bank, hotel,
+// cinema or museum, { house }, or {} an ordinary building. (The map asks too, for every plot in the city at once: netPlaces.)
+const squareLot = P => ({ x0: P.cx - P.w / 2, x1: P.cx + P.w / 2, z0: P.cz - P.D / 2, z1: P.cz + P.D / 2 }), FRONT = [{ dir: [0, -1], line: null, axis: 'z', net: true }];
+export function netKindOf(P, lot = squareLot(P), faces = FRONT) {
+  const zone = P.zone, hz = hash3(Math.round(P.cx), Math.round(P.cz), 61);
+  if (P.dealer) return { venue: 'dealer' };
+  if (P.museum) return { civic: 'museum' };
+  if (P.big && !P.back) return { venue: 'petrol' };
+  const big = P.w > 22 && P.D > 22, house = (zone === 'sub' ? hz < 0.9 : zone === 'low' ? hz < 0.45 : false) && P.w < 20;
+  if (house) return { house: true };
+  if (P.back) return {};                                                                         // (no shop, bank or gym behind another building: their doors are on a street)
+  const civic = big ? (zone === 'down' || zone === 'mid' ? (hz < 0.07 ? 'bank' : hz < 0.09 ? 'hotel' : hz < 0.105 ? 'cinema' : null) : zone === 'low' && hz < 0.04 ? 'bank' : null) : null;
+  if (civic) return { civic };
+  const vk = venueKindFor(zone, lot, faces);
+  if (vk === 'museum') return { civic: 'museum' };
+  return vk ? { venue: vk } : {};
+}
+let PLACES = null;
+// Every place in the new city with a door on a street (where its front is): { kind, x, z }.
+export function netPlaces() {
+  if (PLACES) return PLACES; PLACES = [];
+  for (const P of netLots()) { const w = netKindOf(P), kind = w.venue || (w.civic === 'bank' || w.civic === 'museum' ? w.civic : null); if (!kind) continue; PLACES.push({ kind, x: P.cx + Math.sin(P.h) * (P.D / 2 + 1.5), z: P.cz + Math.cos(P.h) * (P.D / 2 + 1.5) }); }
+  return PLACES;
+}

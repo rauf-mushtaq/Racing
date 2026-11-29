@@ -14,8 +14,8 @@ try {
 
   console.log('the places');
   const info = await ev(() => { const g = window.__game, T = g.VENUE_TYPES; return Object.values(T).filter(t => !t.gym && !t.station && !t.visit && !t.dealer).map(t => ({ kind: t.kind, tier: t.tier, stars: t.stars, delay: t.delay, press: t.press, dmg: t.dmg, worth: t.worth })); });
-  const order = ['petrol', 'shop', 'jeweller', 'bank', 'museum'], more = ['pawn', 'pharmacy', 'casino'];
-  check('five kinds of place, from tier 1 to tier 5 (and three more in between: a pawn shop, a pharmacy, a casino)', info.length === 8 && order.every((k, i) => info.find(t => t.kind === k && t.tier === i + 1)) && more.every(k => info.find(t => t.kind === k && t.tier >= 2 && t.tier <= 4)), JSON.stringify(info.map(t => t.kind)));
+  const order = ['petrol', 'shop', 'jeweller', 'bank', 'museum'], more = ['pawn', 'pharmacy', 'casino', 'liquor', 'electronics', 'exchange', 'gallery'];
+  check('five kinds of place, from tier 1 to tier 5 (and seven more in between: a pawn shop, a pharmacy, a casino, a liquor store, an electronics store, a cash exchange, an art gallery)', info.length === 12 && order.every((k, i) => info.find(t => t.kind === k && t.tier === i + 1)) && more.every(k => info.find(t => t.kind === k && t.tier >= 2 && t.tier <= 4)), JSON.stringify(info.map(t => t.kind)));
   const base = order.map(k => info.find(t => t.kind === k));
   check('each is harder: more stars, quicker police, shorter time before the alarm, harder-shooting guards',
     base.every((t, i) => i === 0 || (t.stars >= base[i - 1].stars && t.delay <= base[i - 1].delay && t.press[1] <= base[i - 1].press[1] && t.dmg >= base[i - 1].dmg)) && base[4].stars > base[0].stars && base[4].delay < base[0].delay, JSON.stringify(base));
@@ -44,6 +44,21 @@ try {
   check('the money gets bigger: petrol < shop < jeweller < bank < museum', r.petrol.total < r.shop.total && r.shop.total < r.jeweller.total && r.jeweller.total < r.bank.total + 1 && r.bank.total < r.museum.total * 1.5 && r.museum.total > 300000, order.map(k => r[k].total).join(' < '));
   const guards = order.map(k => r[k].armed + r[k].cams + r[k].lasers);
   check('and the security grows with it', guards.every((v, i) => i === 0 || v >= guards[i - 1]), guards.join(','));
+
+  // The newer places: each has its own room, people, and things worth taking; robbing them (everyone frozen out of the way) pays.
+  for (const kind of ['liquor', 'electronics', 'exchange', 'gallery']) {
+    const x = await ev(async kind => {
+      const g = window.__game, w = g.walker; if (g.interior.active) g.leaveVenue(true);
+      g.enterVenue({ kind, x: w.x, z: w.z, seed: 11 }, true); for (let i = 0; i < 30; i++) g.tick(1 / 60);
+      const R = g.interior.room, H = g.heist, items = R.items.reduce((m, it) => { m[it.type] = (m[it.type] || 0) + 1; return m; }, {});
+      for (const a of H.actors) { a.alive = false; a.remove = true; }                          // (nobody to stop you, to see that the things can be taken)
+      for (const it of R.items) if (it.value) H.finish(it);
+      const r = { kind, items, loot: H.loot, staff: H.actors.filter(a => a.role !== 'customer').length, cams: R.cams.length, active: g.interior.active };
+      g.leaveVenue(true); return r;
+    }, kind);
+    const worth = info.find(t => t.kind === kind).worth.replace(/[$,]/g, '').split(/\s*–\s*/).map(Number);
+    check('a ' + kind + ' store/room: its own things to take, worth about what it says (' + worth.join('–') + ')', x.active && x.staff >= 1 && x.loot >= worth[0] * 0.8 && x.loot <= worth[1] * 1.4, JSON.stringify(x));
+  }
 
   console.log('a hold-up at the petrol station');
   await ev(() => { const g = window.__game, w = g.walker; g.melee.cool = 0; g.enterVenue({ kind: 'petrol', x: w.x, z: w.z, seed: 11 }, true); g.game.insideT = 5; });

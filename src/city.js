@@ -148,6 +148,8 @@ const KEYS = ['nroad', 'walk', 'curb', 'park', 'mark', 'amark', 'acurb', 'glass'
 const FAR_KEYS = ['nroad', 'walk', 'curb', 'park', 'mark', 'amark', 'acurb', 'glass', 'apt', 'shop', 'brick', 'modern', 'house', 'civic', 'roof', 'tile', 'plain', 'lot'];          // (plain: smooth painted or stone surfaces seen from afar, gable walls, chimneys, columns)
 const DETAIL_KEYS = ['props', 'sign', 'rail', 'gantry', 'pool', 'water', 'vglass', 'vmetal'];          // (vglass, vmetal: the glazing and the metalwork of the fronts of the places you can walk into, venues.js)
 const CASTS = new Set(['glass', 'apt', 'shop', 'brick', 'modern', 'house', 'civic', 'roof', 'tile', 'plain', 'props', 'pool', 'vmetal']);
+const SIGN_POOL = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 13, 14, 15];             // (the ordinary shops' signs: the other cells are the places' own)
+const UPV = new THREE.Vector3(0, 1, 0);                                   // (a hedge turned to face a street of the new city: newcity.js)
 const snap = h => Math.max(3.5, Math.round(h / 3.5) * 3.5);
 
 const GROUND = new Set(['nroad', 'walk', 'curb', 'park', 'mark', 'amark', 'acurb', 'lot']);            // (surfaces that follow the ground; everything else stands level on a base)
@@ -211,7 +213,7 @@ function puddles(mat, cover = 0.6, kind = '') {
       float pdN(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(pdH(i), pdH(i + vec2(1.0, 0.0)), f.x), mix(pdH(i + vec2(0.0, 1.0)), pdH(i + vec2(1.0, 1.0)), f.x), f.y); }`)
       .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
         float pdn = 0.55 * pdN(vPdW.xz * 0.045) + 0.3 * pdN(vPdW.xz * 0.13 + 7.3) + 0.15 * pdN(vPdW.xz * 0.41 + 2.1);
-        float puddle = smoothstep(${(0.66 - cover * 0.18).toFixed(3)}, ${(0.73 - cover * 0.18).toFixed(3)}, pdn) * uWet;
+        float dry = (1.0 - clamp(uWet, 0.0, 1.0)) * 0.22, puddle = smoothstep(${(0.66 - cover * 0.18).toFixed(3)} + dry, ${(0.73 - cover * 0.18).toFixed(3)} + dry, pdn) * clamp(uWet * 4.0, 0.0, 1.0);      // (drying after the rain: the shallow edges go first, the deep middles last)
         roughnessFactor = mix(roughnessFactor, 0.03, puddle);
         diffuseColor.rgb *= (1.0 - 0.3 * puddle) * mix(1.0, 0.74, uDamp * uWet);
         ${kind ? `
@@ -678,7 +680,7 @@ export class City {
     keep('lamp', inst(P.geo.bulb, P.mat.bulb, L.lamps, placeYaw, false, region.detail));
     if (TOD.lampsOn) { const pm = keep('lamp', inst(P.geo.pool, P.mat.pool, L.lamps, it => at(it[0], 0.03, it[1], it[2], 1), false, region.detail)); if (pm) pm.renderOrder = 1; }
     keep('pole', inst(P.geo.pole, P.mat.pole, L.poles, placeYaw, true, region.detail));
-    inst(P.geo.hedge, P.mat.hedge, L.hedges, it => { q.identity(); s.set(it[2], 0.95, it[3]); v.set(it[0], CURB + Hh(it[0], it[1]), it[1]); m4.compose(v, q, s); }, true, region.detail);
+    inst(P.geo.hedge, P.mat.hedge, L.hedges, it => { if (it[4]) q.setFromAxisAngle(UPV, it[4]); else q.identity(); s.set(it[2], 0.95, it[3]); v.set(it[0], CURB + Hh(it[0], it[1]), it[1]); m4.compose(v, q, s); }, true, region.detail);
     keep('hydrant', inst(P.geo.hydrant, P.mat.hydrant, L.hydrants, placeYaw, false, region.detail));
     keep('bin', inst(P.geo.bin, P.mat.bin, L.bins, placeYaw, false, region.detail));
     keep('bench', inst(P.geo.bench, P.mat.bench, L.benches, placeYaw, false, region.detail));
@@ -1605,6 +1607,7 @@ export class City {
   // The roof of a tower with a helipad (roofs.js): the pad (concrete, a yellow ring and an H) in the middle, a lift room in one corner with its door
   // towards the pad, and a steel ladder with a safety cage up the outside of the wall from the pavement to over the parapet. No random numbers.
   rooftop(ctx, b, top, faces) {
+    if (ctx.noRoofs) return;                                                                     // (the new city's buildings are turned to their streets: no helipad roofs there yet)
     const G = ctx.gb, cx = (b.x0 + b.x1) / 2, cz = (b.z0 + b.z1) / 2, w = b.x1 - b.x0, d = b.z1 - b.z0, y = top + 0.03, lift = ctx.hilly ? ctx.base : (ctx.baseY || 0);
     // (the paint is drawn with the building's own pieces, not the road markings': those follow the ground under them, and on a hill that is below the roof)
     const yellow = new THREE.Color(0.95, 0.76, 0.12), conc = new THREE.Color(0.58, 0.58, 0.56), white = new THREE.Color(0.92, 0.92, 0.9);
@@ -1679,7 +1682,7 @@ export class City {
   }
 
   signUV(ctx, special = -1) {
-    const n = special <= -10 ? -special - 10 : special >= 4 ? 20 + special : special >= 0 ? 28 + special : ctx.signN++ % 18, cc = n % 4, rr = (n / 4) | 0;     // (-10 - n: cell n itself; the shops' signs are cells 0 to 21, 22 is the car dealership's and 23 a police station's)     // (cells 24 to 27: petrol, shop, jeweller, museum; 28 to 31: the bank, hotel, cinema and cash-machine signs)
+    const n = special <= -10 ? -special - 10 : special >= 4 ? 20 + special : special >= 0 ? 28 + special : SIGN_POOL[ctx.signN++ % SIGN_POOL.length], cc = n % 4, rr = (n / 4) | 0;     // (-10 - n: cell n itself; the shops' signs are cells 0 to 21, 22 is the car dealership's and 23 a police station's)     // (cells 24 to 27: petrol, shop, jeweller, museum; 28 to 31: the bank, hotel, cinema and cash-machine signs)
     return [cc / 4 + 0.004, 1 - (rr + 1) / 8 + 0.004, (cc + 1) / 4 - 0.004, 1 - rr / 8 - 0.004];
   }
   shopSign(ctx, b, f, h, rnd) {

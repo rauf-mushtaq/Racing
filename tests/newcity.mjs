@@ -15,7 +15,7 @@ try {
   const bridges = R.EDGES.filter(e => e.bridges.length).length;
   check('the roads that cross the river do it on bridges', bridges >= 3, String(bridges));
 
-  const { page: P, logs } = await open({ init: () => { try { localStorage.setItem('sunsetcity.v1', JSON.stringify({ quality: 'low', renderScale: 0.75, city: 'new' })); } catch (e) { /* private mode */ } } });
+  const { page: P, logs } = await open({ city: 'new', init: () => { try { localStorage.setItem('sunsetcity.v1', JSON.stringify({ quality: 'low', renderScale: 0.75, city: 'new' })); } catch (e) { /* private mode */ } } });
   await P.evaluate(() => { window.__noRender = true; });
   await P.click('button[data-m="free"]');
   await P.waitForFunction(() => window.__game.game.state === 'free', null, { timeout: 60000 });
@@ -77,6 +77,57 @@ try {
     return { all, onPavement: +(on / Math.max(1, all)).toFixed(2), walking };
   });
   check('people on the new pavements: out of the road, walking along them', w0.all > 20 && w0.onPavement > 0.9 && w0.walking > w0.all * 0.5, JSON.stringify(w0));
+
+  console.log('police');
+  const c0 = await P.evaluate(async () => {
+    const g = window.__game, net = await import('./src/roadnet.js'), nav = await import('./src/netnav.js');
+    if (g.game.onFoot) { g.car.reset(g.walker.x, g.walker.z, g.car.h); g.tick(1 / 30); g.walker.place(g.car.x + Math.cos(g.car.h) * 1.9, g.car.z - Math.sin(g.car.h) * 1.9, g.car.h); g.tick(1 / 30); g.enterCar(); }
+    const e = net.EDGES.filter(e => e.cls === 'street' && e.length > 200 && Math.hypot(e.x[0], e.z[0]) < 1200)[0], i = (e.n / 2) | 0, s = net.laneSpot(e.x[i], e.z[i], Math.atan2(e.tx[i], e.tz[i]));
+    g.city.loadNow(s.x, s.z, 1); g.car.reset(s.x, s.z, s.h); g.tick(1 / 30);
+    g.game.noWanted = 0; g.startWanted('robbery', 2); const Pc = g.police; Pc.heliSees = false;
+    const d0 = Pc.cops.map(c => Math.hypot(c.x - g.car.x, c.z - g.car.z)); let on = 0, all = 0, inside = 0, near = 0;
+    for (let k = 0; k < 900; k++) {                                                    // 30 s, sitting still in the car: they come for you along the streets
+      Pc.health = 100; g.simulate(1 / 30, { brake: 1 }, true); g.tick(1 / 30); if (Pc.result !== 'running') break;
+      if (k % 15 === 14) near = Math.max(near, Pc.cops.filter(c => !c.wreck && Math.hypot(c.x - g.car.x, c.z - g.car.z) < 40).length);
+      if (k % 15 === 14) for (const c of Pc.cops) { if (c.wreck || c.block || Math.hypot(c.x - g.car.x, c.z - g.car.z) < 30) continue; all++; if (net.roadSdf(c.x, c.z) < 4.5) on++; if (nav.netSolid(c.x, c.z)) inside++; }
+    }
+    const d1 = Pc.cops.filter(c => !c.wreck).map(c => Math.hypot(c.x - g.car.x, c.z - g.car.z));
+    const r = { cops: Pc.cops.length, startMean: Math.round(d0.reduce((a, b) => a + b, 0) / d0.length), near, nearEnd: d1.filter(d => d < 40).length, onRoad: +(on / Math.max(1, all)).toFixed(3), inside, result: Pc.result };
+    // A roadblock on the road ahead (whichever way it bends).
+    const rb = nav.netRoadblock({ x: s.x, z: s.z, h: s.h }); r.block = rb ? rb.length : 0; r.blockOnRoad = rb ? rb.every(b => net.roadSdf(b.x, b.z) < 0.5) : false;
+    g.endChase && g.endChase(); return r;
+  });
+  check('wanted in the new city: the police come for you along its streets (on the roads and pavements, not across the lawns, never through the buildings) and close in', c0.cops >= 4 && c0.near >= 2 && c0.onRoad > 0.9 && c0.inside === 0, JSON.stringify(c0));
+  check('a roadblock goes across the road ahead', c0.block >= 2 && c0.blockOnRoad, JSON.stringify(c0));
+
+  console.log('places, the story and the races');
+  const v0 = await P.evaluate(async () => {
+    const g = window.__game, V = await import('./src/venues.js'), L = await import('./src/netlots.js'), net = await import('./src/roadnet.js'), E = await import('./src/events.js');
+    const lots = L.netLots(), D = lots.find(l => l.dealer); g.city.loadNow(D.cx, D.cz, 1);
+    for (const P of lots.filter(l => l.zone === 'down' && !l.back).slice(0, 8)) g.city.loadNow(P.cx, P.cz, 0);
+    const kinds = {}; for (const v of V.VENUES.values()) kinds[v.kind] = (kinds[v.kind] || 0) + 1;
+    const doors = [...V.VENUES.values()], onPave = doors.filter(v => { const f = net.roadSdf(v.x, v.z); return f > -0.5 && f < 7; }).length;
+    const dealer = doors.find(v => v.kind === 'dealer'), hand = dealer && dealer.handover ? +net.roadSdf(dealer.handover.x, dealer.handover.z).toFixed(1) : null;
+    const races = E.EVENTS.filter(e => !e.road).map(ev => { const r = E.buildRoute(ev); return { id: ev.id, cps: r.cps.length, km: +(r.length / 1000).toFixed(1), onRoad: r.cps.every(c => net.roadSdf(c.x, c.z) < 1) && net.roadSdf(r.start.x, r.start.z) < 0, world: r.cps.every(c => c.world) }; });
+    return { kinds, doors: doors.length, onPave, hand, races };
+  });
+  check('the places are in the new city, their doors on the pavement of a street (shops and more; the car dealership, a car you buy left in the road in front)', v0.doors >= 6 && v0.onPave / v0.doors > 0.85 && v0.kinds.dealer === 1 && v0.hand !== null && v0.hand < 0, JSON.stringify(v0.kinds) + ' ' + v0.onPave + '/' + v0.doors + ' hand ' + v0.hand);
+  const in0 = await P.evaluate(async () => {
+    const g = window.__game, L = await import('./src/netlots.js'), lots = L.netLots().filter(l => l.zone === 'mid' && !l.back && !l.dealer && Math.abs(Math.sin(l.h * 2)) > 0.4).slice(0, 12);    // (plots at an angle to the axes)
+    if (!g.game.onFoot) g.leaveCar(true); let found = 0, tried = 0; const kinds = [];
+    for (const P of lots) {
+      g.city.loadNow(P.cx, P.cz, 0); tried++; const fx = Math.sin(P.h), fz = Math.cos(P.h);
+      for (let o = 0; o < 9; o += 0.5) { const x = P.cx + fx * (P.D / 2 - o), z = P.cz + fz * (P.D / 2 - o); g.walker.place(x, z, P.h + Math.PI); const b = g.buildingNear(x, z, P.h + Math.PI); if (b) { found++; kinds.push(b.kind); break; } }
+    }
+    return { tried, found, kinds };
+  });
+  check('a building turned to its street can be walked into from the pavement in front of it', in0.found >= in0.tried * 0.7, JSON.stringify(in0));
+  check('every city race runs along the new streets (its gates and its start on the road)', v0.races.every(r => r.cps >= 3 && r.onRoad && r.world), JSON.stringify(v0.races));
+  const st0 = await P.evaluate(async () => {
+    const g = window.__game; g.story.abandon && g.story.abandon(); const M = g.story.available()[0]; if (!M) return { none: true };
+    const s = g.story.spotOf(M.at, true), net = await import('./src/roadnet.js'); return { id: M.id, at: M.at, pave: +net.roadSdf(s.x, s.z).toFixed(1) };
+  });
+  check('the story is on in the new city: its first mission waits on a pavement there', !st0.none && st0.pave > 0 && st0.pave < 7, JSON.stringify(st0));
 
   console.log('streaming');
   const s0 = await P.evaluate(async () => {

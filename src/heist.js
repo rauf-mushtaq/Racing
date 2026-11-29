@@ -189,7 +189,7 @@ export class Heist {
     if (this.dispatchT < 0) this.dispatchT = Math.max(0, delay);
   }
   smash(it) {
-    if (it.state !== 'ready') return; it.state = 'open'; it.label = 'GRAB THE JEWELS'; it.dur = 0; it.alive = false;
+    if (it.state !== 'ready') return; it.state = 'open'; it.label = it.grab || 'GRAB THE JEWELS'; it.dur = 0; it.alive = false;
     if (it.glass) it.glass.visible = false; this.env.audio.clang && this.env.audio.clang(6); this.env.audio.beep && this.env.audio.beep(2400, 0.05, 0.2);
     for (let k = 0; k < 8; k++) this.env.fx.spark(it.x + (Math.random() - 0.5) * it.sx, this.room.oy + 1.2, it.z + (Math.random() - 0.5) * it.sz, (Math.random() - 0.5) * 4, 1 + Math.random() * 2, (Math.random() - 0.5) * 4, 0.7);
     this.violence(); if (this.disabledT <= 0) this.alarmNow('GLASS BROKEN', this.type.delay);

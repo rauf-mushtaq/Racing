@@ -11,6 +11,11 @@ export class FX {
     this.skids.count = 0; this.skids.frustumCulled = false; this.skids.renderOrder = 1;
     scene.add(this.skids);
     this.skidN = 0; this.last = [null, null, null, null];
+    // Tyre tracks in soft ground (grass, sand, dirt, snow): a longer-lived ring buffer of darker, softer quads, tinted for what they are pressed into.
+    this.maxTrack = 2400;
+    this.tracks = new THREE.InstancedMesh(geo, new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.42, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }), this.maxTrack);
+    this.tracks.count = 0; this.tracks.frustumCulled = false; this.tracks.renderOrder = 1; this.tracks.setColorAt(0, new THREE.Color()); scene.add(this.tracks);
+    this.trackN = 0; this.tlast = [null, null, null, null]; this.tcol = { grass: new THREE.Color(0.13, 0.12, 0.06), sand: new THREE.Color(0.45, 0.37, 0.27), dirt: new THREE.Color(0.2, 0.15, 0.1), mud: new THREE.Color(0.16, 0.12, 0.08), gravel: new THREE.Color(0.3, 0.29, 0.27), snow: new THREE.Color(0.62, 0.67, 0.75), lakebed: new THREE.Color(0.5, 0.45, 0.38) };
     // Smoke puffs.
     const tex = puffTex();
     this.smoke = [];
@@ -21,7 +26,7 @@ export class FX {
     this.si = 0;
     this.m4 = new THREE.Matrix4(); this.q = new THREE.Quaternion(); this.v = new THREE.Vector3(); this.sc = new THREE.Vector3(); this.up = new THREE.Vector3(0, 1, 0);
   }
-  reset() { this.skids.count = 0; this.skidN = 0; this.last = [null, null, null, null]; for (const p of this.smoke) { p.life = 0; p.s.visible = false; } }
+  reset() { this.skids.count = 0; this.skidN = 0; this.last = [null, null, null, null]; this.tracks.count = 0; this.trackN = 0; this.tlast = [null, null, null, null]; for (const p of this.smoke) { p.life = 0; p.s.visible = false; } }
 
   // wheels: [{x, y, z, slide}] in world space, one per wheel.
   skid(i, x, y, z, on) {
@@ -40,6 +45,23 @@ export class FX {
       }
     }
     this.last[i] = { x, z };
+  }
+  track(i, x, y, z, on, kind) {
+    const prev = this.tlast[i];
+    if (!on) { this.tlast[i] = null; return; }
+    if (prev) {
+      const dx = x - prev.x, dz = z - prev.z, len = Math.hypot(dx, dz);
+      if (len < 0.6) return;
+      if (len < 4) {
+        this.v.set((x + prev.x) / 2, y + 0.025, (z + prev.z) / 2);
+        this.q.setFromAxisAngle(this.up, Math.atan2(dx, dz)); this.sc.set(0.3, 1, len + 0.08);
+        this.m4.compose(this.v, this.q, this.sc); const k = this.trackN % this.maxTrack;
+        this.tracks.setMatrixAt(k, this.m4); this.tracks.setColorAt(k, this.tcol[kind] || this.tcol.dirt);
+        this.trackN++; this.tracks.count = Math.min(this.maxTrack, this.trackN);
+        this.tracks.instanceMatrix.needsUpdate = true; this.tracks.instanceColor.needsUpdate = true;
+      }
+    }
+    this.tlast[i] = { x, z };
   }
   puff(x, y, z, strength, vx, vz) {
     const p = this.smoke[this.si++ % this.smoke.length];

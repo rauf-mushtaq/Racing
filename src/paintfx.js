@@ -8,14 +8,31 @@ import * as THREE from 'three';
 
 const keyOf = m => Object.prototype.hasOwnProperty.call(m, 'customProgramCacheKey') ? m.customProgramCacheKey() : (m.onBeforeCompile ? m.onBeforeCompile.toString() : '');
 
+// Grime on the paint: dust settles on every car in dry weather (most on the bonnet, roof and boot, the surfaces that face up) and the rain washes it
+// off; mud is thrown up the sides and the sills of your own car when you drive on grass, sand or dirt (the lower body, in blotches), and rain washes that
+// off too, more slowly. Dirt is matt: where it lies, the paint loses its gloss and its clear coat. (dust, mud: 0..1, set by main.js; a material's
+// userData.mine.value is 1 on the car you are driving.)
+export const GRIME = { dust: { value: 0.15 }, mud: { value: 0 } };
 export function paintFlakes(m, strength = 1) {
-  if (m.userData.flakes) return m; m.userData.flakes = true;
+  if (m.userData.flakes) return m; m.userData.flakes = true; m.userData.mine = { value: 0 };
   const prev = m.onBeforeCompile, key = keyOf(m);
   m.onBeforeCompile = (sh, r) => {
     if (prev) prev.call(m, sh, r);
-    sh.uniforms.uFlake = { value: strength };
-    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vFlakeP;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvFlakeP = position;');
-    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vFlakeP; uniform float uFlake;')
+    sh.uniforms.uFlake = { value: strength }; sh.uniforms.uDust = GRIME.dust; sh.uniforms.uMud = GRIME.mud; sh.uniforms.uMine = m.userData.mine;
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vFlakeP; varying vec3 vFlakeN;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvFlakeP = position; vFlakeN = normal;');
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
+        varying vec3 vFlakeP; varying vec3 vFlakeN; uniform float uFlake, uDust, uMud, uMine; float grimeK;
+        float gH(vec3 p) { return fract(sin(dot(p, vec3(12.9898, 78.233, 37.719))) * 43758.5453); }
+        float gN(vec3 p) { vec3 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+          return mix(mix(mix(gH(i), gH(i + vec3(1, 0, 0)), f.x), mix(gH(i + vec3(0, 1, 0)), gH(i + vec3(1, 1, 0)), f.x), f.y), mix(mix(gH(i + vec3(0, 0, 1)), gH(i + vec3(1, 0, 1)), f.x), mix(gH(i + vec3(0, 1, 1)), gH(i + vec3(1, 1, 1)), f.x), f.y), f.z); }`)
+      .replace('#include <color_fragment>', `#include <color_fragment>
+        { float n = gN(vFlakeP * 2.7) * 0.65 + gN(vFlakeP * 9.0) * 0.35, up = max(normalize(vFlakeN).y, 0.0);
+          float mud = uMud * uMine * (1.0 - smoothstep(0.2, 0.95, vFlakeP.y)) * smoothstep(0.35, 0.65, n + 0.25 * uMud);
+          float dust = uDust * (0.25 + 0.75 * up) * (0.55 + 0.45 * n);
+          grimeK = clamp(mud * 0.95 + dust * 0.55, 0.0, 0.92);
+          diffuseColor.rgb = mix(diffuseColor.rgb, mix(vec3(0.42, 0.38, 0.32), vec3(0.27, 0.21, 0.15), clamp(mud * 2.0, 0.0, 1.0)), grimeK); }`)
+      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n roughnessFactor = mix(roughnessFactor, 0.92, grimeK);')
+      .replace('#include <lights_physical_fragment>', '#include <lights_physical_fragment>\n #ifdef USE_CLEARCOAT\n material.clearcoat *= 1.0 - grimeK; \n #endif')
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
         { float fk = uFlake * (1.0 - smoothstep(3.0, 10.0, length(vViewPosition)));
           if (fk > 0.0) {
@@ -24,7 +41,7 @@ export function paintFlakes(m, strength = 1) {
             normal = normalize(normal + (h - 0.5) * 0.3 * fk);
           } }`);
   };
-  m.customProgramCacheKey = () => key + '|flakes' + strength;
+  m.customProgramCacheKey = () => key + '|flakes2' + strength;
   return m;
 }
 
