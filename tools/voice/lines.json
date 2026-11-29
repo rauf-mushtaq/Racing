@@ -1,0 +1,1145 @@
+[
+ {
+  "n": 1,
+  "section": "The story",
+  "mission": "Homecoming",
+  "who": "Dez",
+  "text": "Ace. Five years, and you turn up the week the garage burns down.",
+  "you": null,
+  "note": ""
+ },
+ {
+  "n": 2,
+  "section": "The story",
+  "mission": "Homecoming",
+  "who": "You (Ace)",
+  "text": "Pops called me. He said he was in trouble. Where is he?",
+  "you": 1,
+  "note": ""
+ },
+ {
+  "n": 3,
+  "section": "The story",
+  "mission": "Homecoming",
+  "who": "Dez",
+  "text": "Hospital. Smoke in his lungs. The doctors say he'll live. The garage won't.",
+  "you": null,
+  "note": ""
+ },
+ {
+  "n": 4,
+  "section": "The story",
+  "mission": "Homecoming",
+  "who": "You (Ace)",
+  "text": "Who did this?",
+  "you": 2,
+  "note": ""
+ },
+ {
+  "n": 5,
+  "section": "The story",
+  "mission": "Homecoming",
+  "who": "Dez",
+  "text": "Men in a grey van, two nights ago. Same as the bakery on Fifth, the laundry, the tyre place. Everyone who wouldn't sell.",
+  "you": null,
+  "note": ""
+ },
+ {
+  "n": 6,
+  "section": "The story",
+  "mission": "Homecoming",
+  "who": "You (Ace)",
+  "text": "Sell to who?",
+  "you": 3,
+  "note": ""
+ },
+ {
+  "n": 7,
+  "section": "The story",
+  "mission": "Homecoming",
+  "who": "Dez",
+  "text": "Crane Development. Silas Crane wants Old Town flat, so he can put his glass towers on it.",
+  "you": null,
+  "note": ""
+ },
+ {
+  "n": 8,
+  "section": "The story",
+  "mission": "Homecoming",
+  "who": "Dez",
+  "text": "Mama Lu hears everything in this city. Get some wheels and go and ask her.",
+  "you": null,
+  "note": ""
+ },
+ {
+  "n": 9,
+  "section": "The story",
+  "mission": "Homecoming",
+  "who": "Mama Lu",
+  "text": "Well, look what the wind dragged in. Ace, honey, you got thin.",
+  "you": null,
+  "note": ""
+ },
+ {
+  "n": 10,
+  "section": "The story",
+  "mission": "Homecoming",
+  "who": "You (Ace)",
+  "text": "Lu. Who burned down Pops's garage?",
+  "you": 4,
+  "note": ""
+ },
+ {
+  "n": 11,
+  "section": "The story",
+  "mission": "Homecoming",
+  "who": "Mama Lu",
+  "text": "You didn't hear it from me. Three of Crane's hired muscle drink by the docks every night. A grey van.",
+  "you": null,
+  "note": ""
+ },
+ {
+  "n": 12,
+  "section": "The story",
+  "mission": "Homecoming",
+  "who": "Mama Lu",
+  "text": "And Ace? There's a detective called Vance. Anyone who complains about Crane ends up in a cell. Or worse.",
+  "you": null,
+  "note": ""
+ },
+ {
+  "n": 13,
+  "section": "The story",
+  "mission": "Homecoming",
+  "who": "You (Ace)",
+  "text": "Then I won't complain.",
+  "you": 5,
+  "note": ""
+ },
+ {
+  "n": 14,
+  "section": "The story",
+  "mission": "Torch Song",
+  "who": "Mama Lu",
+  "text": "Those boys from the grey van are at the old warehouses by the docks right now. Bragging about it, I hear.",
+  "you": null,
+  "note": ""
+ },
+ {
+  "n": 15,
+  "section": "The story",
+  "mission": "Torch Song",
+  "who": "You (Ace)",
+  "text": "Then I'll go and listen.",
+  "you": 6,
+  "note": ""
+ },
+ {
+  "n": 16,
+  "section": "The story",
+  "mission": "Torch Song",
+  "who": "Mama Lu",
+  "text": "Don't you get yourself killed. I only just got you back.",
+  "you": null,
+  "note": ""
+ },
+ {
+  "n": 17,
+  "section": "The story",
+  "mission": "Torch Song",
+  "who": "Thug",
+  "text": "Look who it is. The old mechanic's little friend.",
+  "you": null,
+  "note": ""
+ },
+ {
+  "n": 18,
+  "section": "The story",
+  "mission": "Torch Song",
+  "who": "You (Ace)",
+  "text": "Which one of you lit the match?",
+  "you": 7,
+  "note": ""
+ },
+ {
+  "n": 19,
+  "section": "The story",
+  "mission": "Torch Song",
+  "who": "Thug",
+  "text": "Get them!",
+  "you": null,
+  "note": ""
+ },
+ {
+  "n": 20,
+  "section": "The story",
+  "mission": "Torch Song",
+  "who": "You (Ace)",
+  "text": "One got away: the driver. He's in the grey van!",
+  "you": 8,
+  "note": ""
+ },
+ {
+  "n": 21,
+  "section": "The story",
+  "mission": "Torch Song",
+  "who": "You (Ace)",
+  "text": "Crane Development paperwork in the glovebox. So it's true.",
+  "you": 9,
+  "note": ""
+ },
+ {
+  "n": 22,
+  "section": "The story",
+  "mission": "A Refund",
+  "who": "Dez",
+  "text": "Pops says thank you. Then he asked how we're going to pay to rebuild.",
+  "you": null,
+  "note": ""
+ },
+ {
+  "n": 23,
+  "section": "The story",
+  "mission": "A Refund",
+  "who": "You (Ace)",
+  "text": "The banks won't lend to a burned-out garage.",
+  "you": 10,
+  "note": ""
+ },
+ {
+  "n": 24,
+  "section": "The story",
+  "mission": "A Refund",
+  "who": "Dez",
+  "text": "No. But the shop on the corner has a safe full of cash, and its owner sold out to Crane last month.",
+  "you": null,
+  "note": ""
+ },
+ {
+  "n": 25,
+  "section": "The story",
+  "mission": "A Refund",
+  "who": "You (Ace)",
+  "text": "Then it isn't stealing. It's a refund.",
+  "you": 11,
+  "note": ""
+ },
+ {
+  "n": 26,
+  "section": "The story",
+  "mission": "A Refund",
+  "who": "Dez",
+  "text": "That's a start. But Crane has half the police on his payroll. We need people, Ace. A crew.",
+  "you": null,
+  "note": ""
+ },
+ {
+  "n": 27,
+  "section": "The story",
+  "mission": "A Refund",
+  "who": "You (Ace)",
+  "text": "Lu will know who.",
+  "you": 12,
+  "note": ""
+ },
+ {
+  "n": 28,
+  "section": "The story",
+  "mission": "Pick A Side",
+  "who": "Mama Lu",
+  "text": "Four crews run the streets of this city, Ace. Every one of them hates Crane, for reasons of its own.",
+  "you": null,
+  "note": ""
+ },
+ {
+  "n": 29,
+  "section": "The story",
+  "mission": "Pick A Side",
+  "who": "Mama Lu",
+  "text": "The Old Town Kings steal cars. The Dockside Syndicate fences anything that isn't nailed down. The Basin Vipers fight for every corner.",
+  "you": null,
+  "note": ""
+ },
+ {
+  "n": 30,
+  "section": "The story",
+  "mission": "Pick A Side",
+  "who": "Mama Lu",
+  "text": "And out in the desert, past the airfield, the Saints ride.",
+  "you": null,
+  "note": ""
+ },
+ {
+  "n": 31,
+  "section": "The story",
+  "mission": "Pick A Side",
+  "who": "You (Ace)",
+  "text": "And I join one of them.",
+  "you": 13,
+  "note": ""
+ },
+ {
+  "n": 32,
+  "section": "The story",
+  "mission": "Pick A Side",
+  "who": "Mama Lu",
+  "text": "Prove yourself to one boss. They're on your map now. The other three will not be your friends, so pick wisely.",
+  "you": null,
+  "note": ""
+ },
+ {
+  "n": 33,
+  "section": "The story",
+  "mission": "Joyride",
+  "who": "Rufus",
+  "text": "Lu sent you? Lu only sends me people who can drive. Can you drive?",
+  "you": null,
+  "note": ""
+ },
+ {
+  "n": 34,
+  "section": "The story",
+  "mission": "Joyride",
+  "who": "You (Ace)",
+  "text": "Five years driving for crews up north.",
+  "you": 14,
+  "note": ""
+ },
+ {
+  "n": 35,
+  "section": "The story",
+  "mission": "Joyride",
+  "who": "Rufus",
+  "text": "There's a car waiting for you outside the stadium. Bring it here in under three minutes. Scratch it and you walk home.",
+  "you": null,
+  "note": ""
+ },
+ {
+  "n": 36,
+  "section": "The story",
+  "mission": "Joyride",
+  "who": "Rufus",
+  "text": "Not bad at all. Welcome to the Kings. From now on, nobody calls the police on a car you take.",
+  "you": null,
+  "note": ""
+ },
+ {
+  "n": 37,
+  "section": "The story",
+  "mission": "Shakedown",
+  "who": "The Admiral",
+  "text": "I don't need muscle. I need someone who can walk into a shop and walk out richer.",
+  "you": null,
+  "note": ""
+ },
+ {
+  "n": 38,
+  "section": "The story",
+  "mission": "Shakedown",
+  "who": "You (Ace)",
+  "text": "Name the shop.",
+  "you": 15,
+  "note": ""
+ },
+ {
+  "n": 39,
+  "section": "The story",
+  "mission": "Shakedown",
+  "who": "The Admiral",
+  "text": "A pawn broker owes us. Take what's in his safe. He keeps a pistol under the counter, so mind it.",
+  "you": null,
+  "note": ""
+ },
+ {
+  "n": 40,
+  "section": "The story",
+  "mission": "Shakedown",
+  "who": "The Admiral",
+  "text": "Ha. You've a light touch. You're Syndicate now: our fences pay you more for everything you take.",
+  "you": null,
+  "note": ""
+ },
+ {
+  "n": 41,
+  "section": "The story",
+  "mission": "Turf War",
+  "who": "Snake",
+  "text": "The Kings think the Basin is theirs now. Five of them on my corner, right this minute.",
+  "you": null,
+  "note": ""
+ },
+ {
+  "n": 42,
+  "section": "The story",
+  "mission": "Turf War",
+  "who": "You (Ace)",
+  "text": "And you want them gone.",
+  "you": 16,
+  "note": ""
+ },
+ {
+  "n": 43,
+  "section": "The story",
+  "mission": "Turf War",
+  "who": "Snake",
+  "text": "I want them sorry. Do it with your fists or do it loud, I don't care which.",
+  "you": null,
+  "note": ""
+ },
+ {
+  "n": 44,
+  "section": "The story",
+  "mission": "Turf War",
+  "who": "Snake",
+  "text": "Now that is what I call a conversation. You're a Viper. Viper skin is thick: it takes a lot to put you down.",
+  "you": null,
+  "note": ""
+ },
+ {
+  "n": 45,
+  "section": "The story",
+  "mission": "Ghost Rider",
+  "who": "The Preacher",
+  "text": "Out here, a soul is only as good as how fast it can disappear.",
+  "you": null,
+  "note": ""
+ },
+ {
+  "n": 46,
+  "section": "The story",
+  "mission": "Ghost Rider",
+  "who": "The Preacher",
+  "text": "So light up the police, and then make them lose you. Do that, and you ride with the Saints.",
+  "you": null,
+  "note": ""
+ },
+ {
+  "n": 47,
+  "section": "The story",
+  "mission": "Ghost Rider",
+  "who": "The Preacher",
+  "text": "Like smoke. You're a Saint now: the police will forget your face twice as fast.",
+  "you": null,
+  "note": ""
+ },
+ {
+  "n": 48,
+  "section": "The story",
+  "mission": "Paper Trail",
+  "who": "Wire",
+  "text": "So you're the one kicking Crane's hornets' nest. I'm Wire. I find things.",
+  "you": null,
+  "note": ""
+ },
+ {
+  "n": 49,
+  "section": "The story",
+  "mission": "Paper Trail",
+  "who": "Wire",
+  "text": "Detective Vance keeps a ledger of every bribe Crane has paid. Every judge, every cop, every councillor.",
+  "you": null,
+  "note": ""
+ },
+ {
+  "n": 50,
+  "section": "The story",
+  "mission": "Paper Trail",
+  "who": "Wire",
+  "text": "A courier takes it across town tonight: a black saloon, leaving from the stadium.",
+  "you": null,
+  "note": ""
+ },
+ {
+  "n": 51,
+  "section": "The story",
+  "mission": "Paper Trail",
+  "who": "You (Ace)",
+  "text": "And you want me to take it off him.",
+  "you": 17,
+  "note": ""
+ },
+ {
+  "n": 52,
+  "section": "The story",
+  "mission": "Paper Trail",
+  "who": "Wire",
+  "text": "I want you to wreck it. Paper survives a crash.",
+  "you": null,
+  "note": ""
+ },
+ {
+  "n": 53,
+  "section": "The story",
+  "mission": "Paper Trail",
+  "who": "Wire",
+  "text": "The ledger's in the boot. Bring it to me at the Big Wheel.",
+  "you": null,
+  "note": ""
+ },
+ {
+  "n": 54,
+  "section": "The story",
+  "mission": "Paper Trail",
+  "who": "Wire",
+  "text": "Oh, this is beautiful. Names, dates, amounts. Crane has paid off half of City Hall.",
+  "you": null,
+  "note": ""
+ },
+ {
+  "n": 55,
+  "section": "The story",
+  "mission": "Paper Trail",
+  "who": "You (Ace)",
+  "text": "Is it enough to finish him?",
+  "you": 18,
+  "note": ""
+ },
+ {
+  "n": 56,
+  "section": "The story",
+  "mission": "Paper Trail",
+  "who": "Wire",
+  "text": "Not on its own. A man like Crane only falls when his money does.",
+  "you": null,
+  "note": ""
+ },
+ {
+  "n": 57,
+  "section": "The story",
+  "mission": "Ice Cold",
+  "who": "Wire",
+  "text": "Crane washes his money through the jewellers downtown. Diamond Jeweller: the big showrooms.",
+  "you": null,
+  "note": ""
+ },
+ {
+  "n": 58,
+  "section": "The story",
+  "mission": "Ice Cold",
+  "who": "Wire",
+  "text": "Hit one hard enough and his insurers start asking questions.",
+  "you": null,
+  "note": ""
+ },
+ {
+  "n": 59,
+  "section": "The story",
+  "mission": "Ice Cold",
+  "who": "You (Ace)",
+  "text": "Three guards. Cameras.",
+  "you": 19,
+  "note": ""
+ },
+ {
+  "n": 60,
+  "section": "The story",
+  "mission": "Ice Cold",
+  "who": "Wire",
+  "text": "Smash fast, grab everything, run. You'll be fine. Probably.",
+  "you": null,
+  "note": ""
+ },
+ {
+  "n": 61,
+  "section": "The story",
+  "mission": "Ice Cold",
+  "who": "Wire",
+  "text": "(on the phone) Crane's insurers just called him. I could hear him shouting from here.",
+  "you": null,
+  "note": ""
+ },
+ {
+  "n": 62,
+  "section": "The story",
+  "mission": "High Roller",
+  "who": "Mama Lu",
+  "text": "Crane owns the casinos too, honey. Every chip on those tables is dirty money.",
+  "you": null,
+  "note": ""
+ },
+ {
+  "n": 63,
+  "section": "The story",
+  "mission": "High Roller",
+  "who": "Mama Lu",
+  "text": "The pit boss carries the key card to the vault. Persuade him.",
+  "you": null,
+  "note": ""
+ },
+ {
+  "n": 64,
+  "section": "The story",
+  "mission": "High Roller",
+  "who": "You (Ace)",
+  "text": "Persuade him how?",
+  "you": 20,
+  "note": ""
+ },
+ {
+  "n": 65,
+  "section": "The story",
+  "mission": "High Roller",
+  "who": "Mama Lu",
+  "text": "However you like. Just get Pops his garage back.",
+  "you": null,
+  "note": ""
+ },
+ {
+  "n": 66,
+  "section": "The story",
+  "mission": "The Vault",
+  "who": "Dez",
+  "text": "The garage walls are going back up. Pops cried when he saw them.",
+  "you": null,
+  "note": ""
+ },
+ {
+  "n": 67,
+  "section": "The story",
+  "mission": "The Vault",
+  "who": "Dez",
+  "text": "Wire found something else. Crane keeps his real money in the vaults of the banks. Fourteen vaults each.",
+  "you": null,
+  "note": ""
+ },
+ {
+  "n": 68,
+  "section": "The story",
+  "mission": "The Vault",
+  "who": "You (Ace)",
+  "text": "Then I'll need something bigger than a drill.",
+  "you": 21,
+  "note": ""
+ },
+ {
+  "n": 69,
+  "section": "The story",
+  "mission": "The Vault",
+  "who": "Dez",
+  "text": "There's a rocket launcher in the boot of your car. Just saying.",
+  "you": null,
+  "note": ""
+ },
+ {
+  "n": 70,
+  "section": "The story",
+  "mission": "Learning To Fly",
+  "who": "Juno",
+  "text": "You must be Ace. Wire says you need a pilot. I say you need to be one.",
+  "you": null,
+  "note": ""
+ },
+ {
+  "n": 71,
+  "section": "The story",
+  "mission": "Learning To Fly",
+  "who": "Juno",
+  "text": "Crane flies his cash out of this airfield. When it's time to take it, you'll have to fly.",
+  "you": null,
+  "note": ""
+ },
+ {
+  "n": 72,
+  "section": "The story",
+  "mission": "Learning To Fly",
+  "who": "Juno",
+  "text": "Take the little propeller plane. Through every ring, then put her back down on the runway. Gently.",
+  "you": null,
+  "note": ""
+ },
+ {
+  "n": 73,
+  "section": "The story",
+  "mission": "Learning To Fly",
+  "who": "Juno",
+  "text": "Not bad for a first time. You only scared me twice.",
+  "you": null,
+  "note": ""
+ },
+ {
+  "n": 74,
+  "section": "The story",
+  "mission": "Red Eye",
+  "who": "Juno",
+  "text": "Crane's jet leaves tonight with its hold full of cash. Unless it has already gone.",
+  "you": null,
+  "note": ""
+ },
+ {
+  "n": 75,
+  "section": "The story",
+  "mission": "Red Eye",
+  "who": "Juno",
+  "text": "Steal it. Fly it low over the city, so his people see it go, and bring it back here in one piece.",
+  "you": null,
+  "note": ""
+ },
+ {
+  "n": 76,
+  "section": "The story",
+  "mission": "Red Eye",
+  "who": "You (Ace)",
+  "text": "Over the city. In a stolen jet.",
+  "you": 22,
+  "note": ""
+ },
+ {
+  "n": 77,
+  "section": "The story",
+  "mission": "Red Eye",
+  "who": "Juno",
+  "text": "Showing off is half of this job.",
+  "you": null,
+  "note": ""
+ },
+ {
+  "n": 78,
+  "section": "The story",
+  "mission": "Red Eye",
+  "who": "Juno",
+  "text": "The jet is yours now. Crane is going to need a new one. And a new pilot.",
+  "you": null,
+  "note": ""
+ },
+ {
+  "n": 79,
+  "section": "The story",
+  "mission": "Burned",
+  "who": "Mama Lu",
+  "text": "Ace. Vance knows it's you. He's put your face on every police radio in the city.",
+  "you": null,
+  "note": ""
+ },
+ {
+  "n": 80,
+  "section": "The story",
+  "mission": "Burned",
+  "who": "Mama Lu",
+  "text": "They're on their way here now. Go! Lose them, and I'll call you.",
+  "you": null,
+  "note": ""
+ },
+ {
+  "n": 81,
+  "section": "The story",
+  "mission": "Burned",
+  "who": "Mama Lu",
+  "text": "(on the phone) You're alive. Good. Go and see Dez. Something has happened to Pops.",
+  "you": null,
+  "note": ""
+ },
+ {
+  "n": 82,
+  "section": "The story",
+  "mission": "Dirty Detective",
+  "who": "Dez",
+  "text": "Vance arrested Pops this morning. Took him out of his hospital bed. Says he started the fire himself, for the insurance.",
+  "you": null,
+  "note": ""
+ },
+ {
+  "n": 83,
+  "section": "The story",
+  "mission": "Dirty Detective",
+  "who": "You (Ace)",
+  "text": "Then Vance and I are going to have a talk.",
+  "you": 23,
+  "note": ""
+ },
+ {
+  "n": 84,
+  "section": "The story",
+  "mission": "Dirty Detective",
+  "who": "Dez",
+  "text": "He's at the stadium with his bodyguards. Ace... bring my dad home.",
+  "you": null,
+  "note": ""
+ },
+ {
+  "n": 85,
+  "section": "The story",
+  "mission": "Dirty Detective",
+  "who": "Det. Vance",
+  "text": "You don't know who you're dealing with!",
+  "you": null,
+  "note": ""
+ },
+ {
+  "n": 86,
+  "section": "The story",
+  "mission": "Dirty Detective",
+  "who": "You (Ace)",
+  "text": "Your car is going nowhere, Vance.",
+  "you": 24,
+  "note": ""
+ },
+ {
+  "n": 87,
+  "section": "The story",
+  "mission": "Dirty Detective",
+  "who": "Det. Vance",
+  "text": "All right! All right! Crane gave the orders. Crane gave all the orders!",
+  "you": null,
+  "note": ""
+ },
+ {
+  "n": 88,
+  "section": "The story",
+  "mission": "Dirty Detective",
+  "who": "You (Ace)",
+  "text": "Then you'll tell a judge. And Pops goes home today.",
+  "you": 25,
+  "note": ""
+ },
+ {
+  "n": 89,
+  "section": "The story",
+  "mission": "The Crown",
+  "who": "Wire",
+  "text": "Vance is singing like a bird. And Crane knows. He's at Sunset Tower, packing his life into suitcases.",
+  "you": null,
+  "note": ""
+ },
+ {
+  "n": 90,
+  "section": "The story",
+  "mission": "The Crown",
+  "who": "Wire",
+  "text": "His security is waiting downstairs. After that, it's you and him.",
+  "you": null,
+  "note": ""
+ },
+ {
+  "n": 91,
+  "section": "The story",
+  "mission": "The Crown",
+  "who": "You (Ace)",
+  "text": "Then let's finish it.",
+  "you": 26,
+  "note": ""
+ },
+ {
+  "n": 92,
+  "section": "The story",
+  "mission": "The Crown",
+  "who": "Silas Crane",
+  "text": "You think you've won? I own this city!",
+  "you": null,
+  "note": ""
+ },
+ {
+  "n": 93,
+  "section": "The story",
+  "mission": "The Crown",
+  "who": "You (Ace)",
+  "text": "Not any more.",
+  "you": 27,
+  "note": ""
+ },
+ {
+  "n": 94,
+  "section": "The story",
+  "mission": "The Crown",
+  "who": "Silas Crane",
+  "text": "Do you know how much money I have?",
+  "you": null,
+  "note": ""
+ },
+ {
+  "n": 95,
+  "section": "The story",
+  "mission": "The Crown",
+  "who": "You (Ace)",
+  "text": "Less than you did this morning. Old Town is not for sale.",
+  "you": 28,
+  "note": ""
+ },
+ {
+  "n": 96,
+  "section": "The story",
+  "mission": "The Crown",
+  "who": "Pops",
+  "text": "Five years away, and you come back and fix everything in a week.",
+  "you": null,
+  "note": ""
+ },
+ {
+  "n": 97,
+  "section": "The story",
+  "mission": "The Crown",
+  "who": "You (Ace)",
+  "text": "Not everything. The garage still needs a roof.",
+  "you": 29,
+  "note": ""
+ },
+ {
+  "n": 98,
+  "section": "The story",
+  "mission": "The Crown",
+  "who": "Dez",
+  "text": "Then go and get a hammer, Ace. You're home.",
+  "you": null,
+  "note": ""
+ },
+ {
+  "n": 99,
+  "section": "The police officer at a traffic stop",
+  "mission": null,
+  "who": "Police officer",
+  "text": "Engine off, please. Licence and registration.",
+  "you": null,
+  "note": ""
+ },
+ {
+  "n": 100,
+  "section": "The police officer at a traffic stop",
+  "mission": null,
+  "who": "Police officer",
+  "text": "Stay right there. Hands where I can see them.",
+  "you": null,
+  "note": "said when you are on foot"
+ },
+ {
+  "n": 101,
+  "section": "The police officer at a traffic stop",
+  "mission": null,
+  "who": "Police officer",
+  "text": "You know why I stopped you.",
+  "you": null,
+  "note": ""
+ },
+ {
+  "n": 102,
+  "section": "The police officer at a traffic stop",
+  "mission": null,
+  "who": "Police officer",
+  "text": "You hit another car back there.",
+  "you": null,
+  "note": ""
+ },
+ {
+  "n": 103,
+  "section": "The police officer at a traffic stop",
+  "mission": null,
+  "who": "Police officer",
+  "text": "You smashed up the street back there.",
+  "you": null,
+  "note": ""
+ },
+ {
+  "n": 104,
+  "section": "The police officer at a traffic stop",
+  "mission": null,
+  "who": "Police officer",
+  "text": "You knocked a pedestrian down.",
+  "you": null,
+  "note": ""
+ },
+ {
+  "n": 105,
+  "section": "The police officer at a traffic stop",
+  "mission": null,
+  "who": "Police officer",
+  "text": "You were seen beating someone up.",
+  "you": null,
+  "note": ""
+ },
+ {
+  "n": 106,
+  "section": "The police officer at a traffic stop",
+  "mission": null,
+  "who": "Police officer",
+  "text": "And what is this bag of cash?",
+  "you": null,
+  "note": ""
+ },
+ {
+  "n": 107,
+  "section": "The police officer at a traffic stop",
+  "mission": null,
+  "who": "Police officer",
+  "text": "You pulled someone out of their car and drove off in it.",
+  "you": null,
+  "note": ""
+ },
+ {
+  "n": 108,
+  "section": "The police officer at a traffic stop",
+  "mission": null,
+  "who": "Police officer",
+  "text": "You were seen getting into a car that is not yours.",
+  "you": null,
+  "note": ""
+ },
+ {
+  "n": 109,
+  "section": "The police officer at a traffic stop",
+  "mission": null,
+  "who": "Police officer",
+  "text": "This car is not yours. It has been reported stolen. You are under arrest.",
+  "you": null,
+  "note": ""
+ },
+ {
+  "n": 110,
+  "section": "The police officer at a traffic stop",
+  "mission": null,
+  "who": "Police officer",
+  "text": "And what is in this bag? That is stolen money. You are under arrest.",
+  "you": null,
+  "note": ""
+ },
+ {
+  "n": 111,
+  "section": "The police officer at a traffic stop",
+  "mission": null,
+  "who": "Police officer",
+  "text": "That is a fixed penalty. Pay it now and you can go.",
+  "you": null,
+  "note": "say it without the amount; the amount stays on screen"
+ },
+ {
+  "n": 112,
+  "section": "The police officer at a traffic stop",
+  "mission": null,
+  "who": "Police officer",
+  "text": "That is a fine you cannot pay. You are under arrest.",
+  "you": null,
+  "note": "say it without the amount; the amount stays on screen"
+ },
+ {
+  "n": 113,
+  "section": "The police officer at a traffic stop",
+  "mission": null,
+  "who": "Police officer",
+  "text": "That is too much for a ticket. You are under arrest.",
+  "you": null,
+  "note": ""
+ },
+ {
+  "n": 114,
+  "section": "The police officer at a traffic stop",
+  "mission": null,
+  "who": "Police officer",
+  "text": "Drive carefully.",
+  "you": null,
+  "note": ""
+ },
+ {
+  "n": 115,
+  "section": "The police officer at a traffic stop",
+  "mission": null,
+  "who": "Police officer",
+  "text": "Have it your way. You are under arrest.",
+  "you": null,
+  "note": ""
+ },
+ {
+  "n": 116,
+  "section": "The police officer at a traffic stop",
+  "mission": null,
+  "who": "Police officer",
+  "text": "Turn around. Hands up.",
+  "you": null,
+  "note": ""
+ },
+ {
+  "n": 117,
+  "section": "The police in a chase",
+  "mission": null,
+  "who": "Police (chase)",
+  "text": "Stop! Hands where we can see them!",
+  "you": null,
+  "note": ""
+ },
+ {
+  "n": 118,
+  "section": "The jail",
+  "mission": null,
+  "who": "Inmate",
+  "text": "What you in for?",
+  "you": null,
+  "note": ""
+ },
+ {
+  "n": 119,
+  "section": "The jail",
+  "mission": null,
+  "who": "Inmate",
+  "text": "I did not do anything, man.",
+  "you": null,
+  "note": ""
+ },
+ {
+  "n": 120,
+  "section": "The jail",
+  "mission": null,
+  "who": "Inmate",
+  "text": "Keep it down over there!",
+  "you": null,
+  "note": ""
+ },
+ {
+  "n": 121,
+  "section": "The jail",
+  "mission": null,
+  "who": "Inmate",
+  "text": "Got a light?",
+  "you": null,
+  "note": ""
+ },
+ {
+  "n": 122,
+  "section": "The jail",
+  "mission": null,
+  "who": "Inmate",
+  "text": "My lawyer is coming. Any minute now.",
+  "you": null,
+  "note": ""
+ },
+ {
+  "n": 123,
+  "section": "The jail",
+  "mission": null,
+  "who": "Inmate",
+  "text": "Second time this month. The food is still terrible.",
+  "you": null,
+  "note": ""
+ },
+ {
+  "n": 124,
+  "section": "The jail",
+  "mission": null,
+  "who": "Officer",
+  "text": "Quiet in the cells.",
+  "you": null,
+  "note": ""
+ },
+ {
+  "n": 125,
+  "section": "The jail",
+  "mission": null,
+  "who": "Officer",
+  "text": "Sit down and wait.",
+  "you": null,
+  "note": ""
+ },
+ {
+  "n": 126,
+  "section": "The jail",
+  "mission": null,
+  "who": "Sergeant",
+  "text": "Take a seat. Someone will be with you shortly.",
+  "you": null,
+  "note": ""
+ },
+ {
+  "n": 127,
+  "section": "The jail",
+  "mission": null,
+  "who": "Sergeant",
+  "text": "Here are your things. Your car is outside. Stay out of trouble.",
+  "you": null,
+  "note": ""
+ }
+]
