@@ -1,7 +1,7 @@
 // Menus: the main menu panels (events, police chase, garage, settings, controls) and the way back to the menu.
 // main.js owns the game; it passes what these panels need in C (things that are created later are read through C when used).
 import { $, fmtTime } from './util.js';
-import { settings, save } from './store.js';
+import { settings, save, resetProgress } from './store.js';
 import { Q, GPU } from './quality.js';
 import { EVENTS, buildRoute } from './events.js';
 import { setPaint, PAINTS } from './carModel.js';
@@ -151,7 +151,8 @@ export function initMenus(C) {
       ${musicRowHtml()}
       <div class="row"><label>Performance test<br><span class="hint">A drive of about a minute through the busiest places; shows the frame rate and any stutter, place by place${settings.benchLast ? '. Last time: ' + settings.benchLast.fps + ' fps (' + settings.benchLast.quality + ')' : ''}.</span></label><div class="seg"><button id="bench-run">Run</button>${settings.benchLast ? '<button id="bench-last">Last result</button>' : ''}</div></div>
       <p class="hint" style="margin:10px 0 0">Graphics: ${quality}, ${GPU.renderer || 'unknown graphics chip'}, multisampling ${Q.msaa}×, ray tracing ${Q.rtMode}${Q.gi ? '' : ' (no bounced light)'}${Q.ssr ? '' : ' (no reflections)'}. If you see coloured speckle, try Ray tracing: Off.</p>
-      <div class="row"><label>Fullscreen <span class="hint">(Shift+F)</span></label><div class="seg"><button id="fs-toggle">Toggle</button></div></div>`;
+      <div class="row"><label>Fullscreen <span class="hint">(Shift+F)</span></label><div class="seg"><button id="fs-toggle">Toggle</button></div></div>
+      <div class="row"><label>Start again from scratch<br><span class="hint" id="reset-hint">Back to $4,200 and nothing else: your cars, houses, clothes, gym, story, record and best times all go. Your settings stay.</span></label><div class="seg"><button id="reset-game">Reset game</button></div></div>`;
     el.classList.remove('hidden');
     musicRowInit();
     el.querySelectorAll('[data-s]').forEach(b => b.addEventListener('click', async () => {
@@ -165,6 +166,13 @@ export function initMenus(C) {
       document.body.classList.toggle('tilt', settings.touchSteer === 'tilt');
     }));
     $('fs-toggle').addEventListener('click', toggleFullscreen);
+    // (two presses: the first asks, the second, within six seconds, does it; then the game starts again)
+    let armed = 0;
+    $('reset-game').addEventListener('click', () => {
+      const b = $('reset-game');
+      if (Date.now() - armed > 6000) { armed = Date.now(); b.textContent = 'Press again to reset'; b.classList.add('on'); $('reset-hint').textContent = 'Are you sure? Everything you have done and own will be gone. Press again to reset.'; setTimeout(() => { if (Date.now() - armed >= 6000 && $('reset-game')) { $('reset-game').textContent = 'Reset game'; $('reset-game').classList.remove('on'); } }, 6100); return; }
+      resetProgress(); b.textContent = 'Starting again…'; setTimeout(() => location.reload(), 150);
+    });
     $('bench-run').addEventListener('click', () => startBench());
     if ($('bench-last')) $('bench-last').addEventListener('click', () => { el.classList.add('hidden'); showPanel(`<h2>LAST PERFORMANCE TEST</h2>${benchPres(settings.benchLast.text)}`); });
     $('wheel-clear').addEventListener('click', () => { settings.wheel = null; save(); $('wheel-state').textContent = 'Not set up'; });

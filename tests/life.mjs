@@ -124,6 +124,16 @@ try {
   check('the jeweller: buy jewellery at the counter', shops.jeweller.pr === 'BUY JEWELLERY' && shops.jeweller.cur === 'jewellery', JSON.stringify(shops));
   check('the gym café: buy a drink (the shop card opens)', /CAFÉ/.test(shops.cafe.pr) && shops.cafe.cur === 'cafe' && shops.cafe.card, JSON.stringify(shops));
 
+  console.log('starting again from scratch');
+  await P.evaluate(() => { const g = window.__game, S = g.settings; S.cash = 987654; S.homes = [{ id: 'x', x: 0, z: 0, price: 100000 }]; S.garage = { x: { paint: 'red' } }; S.gymStr = 900; S.record = { arrests: 5 }; S.owned.fedora = true; S.wear = { head: 'fedora' }; S.quality = 'low'; S.volume = 0.42; g.save ? g.save() : localStorage.setItem('sunsetcity.v1', JSON.stringify(S)); window.__freeze = false; g.toMenu(); });
+  await P.click('button[data-m="settings"]');
+  await P.evaluate(() => addEventListener('beforeunload', () => sessionStorage.setItem('afterReset', localStorage.getItem('sunsetcity.v1'))));          // (what was saved as the page reloads: the test's own start-up script rewrites the save on every load)
+  await P.click('#reset-game'); const asked = await P.evaluate(() => document.getElementById('reset-game').textContent);
+  await Promise.all([P.waitForNavigation({ timeout: 120000 }), P.click('#reset-game')]);
+  await P.waitForSelector('button[data-m="free"]', { state: 'visible', timeout: 240000 });
+  const fresh = await P.evaluate(() => JSON.parse(sessionStorage.getItem('afterReset') || '{}'));
+  check('RESET GAME (pressed twice: the first asks) starts again: $4,200, no houses, no cars bought, no gym, no record, only the starting clothes', /again/i.test(asked) && fresh.cash === 4200 && !fresh.homes && !fresh.garage && !fresh.gymStr && !fresh.record && !fresh.owned.fedora && fresh.owned.tee_white && !fresh.wear.head, JSON.stringify({ asked, fresh: { cash: fresh.cash, homes: fresh.homes, garage: fresh.garage, gym: fresh.gymStr, record: fresh.record, owned: fresh.owned, wear: fresh.wear } }));
+  check('and your settings stay as they were', fresh.quality === 'low' && fresh.volume === 0.42, JSON.stringify({ q: fresh.quality, v: fresh.volume }));
   check('no script errors', logs.length === 0, logs.slice(0, 3).join(' | '));
 } catch (e) { console.error(e); const { check: c } = await import('./lib.mjs'); c('test ran to the end', false, String(e && e.message)); }
 await finish();

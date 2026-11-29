@@ -47,6 +47,15 @@ if (data.lifeV !== 1) { if (!(data.cash > 0) && !data.heists && !data.garage) da
 // (and a white T-shirt and blue jeans in the wardrobe to change into: life.js)
 if (data.clothesV !== 1) { data.owned = Object.assign({ tee_white: true, jeans_blue: true }, data.owned || {}); data.clothesV = 1; }
 export const settings = data;
+// Starting again from scratch (SETTINGS on the main menu): everything you have done and own goes: your money (back to what you start with), the cars
+// you bought, your houses, what you bought to wear, the gym, the story, your record with the police, the robberies, the places found, the best times and
+// the helicopters bought. What stays: how the game is set up (graphics, sound, controls, driver aids, the city) and who you play as.
+export const PROGRESS = ['cash', 'heists', 'garage', 'myCar', 'record', 'story', 'gymTier', 'gymStr', 'gymSta', 'homes', 'owned', 'wear', 'found', 'helis', 'chaseBest', 'bests'];
+export function resetProgress() {
+  for (const k of PROGRESS) delete settings[k];
+  Object.assign(settings, { cash: 4200, heists: 0, bests: {}, found: [], chaseBest: null, owned: { tee_white: true, jeans_blue: true }, wear: {}, lifeV: 1, clothesV: 1 });
+  save();
+}
 export function save() {
   try { localStorage.setItem(KEY, JSON.stringify(settings)); } catch (e) { /* storage blocked */ }
 }
