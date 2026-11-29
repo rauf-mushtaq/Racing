@@ -19,7 +19,7 @@ import { GRIME } from './paintfx.js';
 import { City, SP, N, EDGE, laneOffset, queryColliders, signalState, breakProp, WETNESS, FACADE } from './city.js';
 import { groundAt, ROADS, BUNKERS, AIRFIELD, WORLD_LIM, isWater, SEA_Y } from './world.js';
 import { blockRect, HELIPAD_BLOCK, hw } from './grid.js';
-import { ROOFS, roofAt, ladderNear, wayDown, streetSpot } from './roofs.js';
+import { ROOFS, roofAt, ladderNear, wayDown, streetSpot, clampRoof } from './roofs.js';
 import { inWater } from './rivercourse.js';
 import { nearestAvenue } from './avenues.js';
 import { BigMap } from './bigmap.js';
@@ -653,7 +653,7 @@ function leaveCraft(force) {
   const sp = c.landing() || { x: c.x + 3, z: c.z, y: c.y, h: c.h };
   game.craft = null; game.craftRide = null; craftButtons(false); beginBlend();
   // Landed on a roof: out onto it (any flat roof can be walked on, with a way down; roofs.js).
-  { const R = sp.y > groundAt(sp.x, sp.z).y + 2.5 ? roofAt(sp.x, sp.z) : null; walker.roof = R; if (R) { sp.x = clamp(sp.x, R.x0 + 0.4, R.x1 - 0.4); sp.z = clamp(sp.z, R.z0 + 0.4, R.z1 - 0.4); } }
+  { const R = sp.y > groundAt(sp.x, sp.z).y + 2.5 ? roofAt(sp.x, sp.z) : null; walker.roof = R; if (R) [sp.x, sp.z] = clampRoof(R, sp.x, sp.z, 0.4); }
   walker.place(sp.x, sp.z, c.h); walker.show(true); footCam.reset(c.h); audio.door();
   if (seated) seated.mount(carMesh);
   game.onFoot = true; game.head = null; setState('free');

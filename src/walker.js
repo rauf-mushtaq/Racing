@@ -2,6 +2,7 @@
 // movement (camera-relative, with collisions against buildings, poles, parked cars and traffic), the animation and the third-person
 // camera. The figure itself is in person.js.
 import * as THREE from 'three';
+import { onRoof, clampRoof, toWorld } from './roofs.js';
 import { blobTex } from './textures.js';
 import { animate, buildRig, PERSON_H, exercisePose } from './person.js';
 import { makeSmoothFigure } from './figure.js';
@@ -19,9 +20,10 @@ import { clamp, damp, lerp, wrapAngle } from './util.js';
 export const lay1 = o => { o.traverse(c => c.layers.enable(1)); return o; };
 export const SPEED = { walk: 1.9, jog: 3.9, sprint: 6.7, crouch: 1.45 };
 const RAD = 0.34, GRAV = 15, JUMP = 5.0, NOMOVE = { mx: 0, my: 0, sprint: false, jump: false, crouch: false };
-// On a roof the solid things are its lift room and whatever stands on it (a helicopter: main.js puts its body in roof.things as circles).
+// On a roof the solid things are its lift room (on a turned roof of the new city, a circle round it) and whatever stands on it (a helicopter: main.js
+// puts its body in roof.things as circles).
 const _rg = { y: 0, kind: 'tile', grass: false };
-function roofSolids(R, out) { out.length = 0; if (R.hut) out.push({ type: 'box', x0: R.hut.x0, x1: R.hut.x1, z0: R.hut.z0, z1: R.hut.z1 }); if (R.things) for (const t of R.things) out.push(t); return out; }
+function roofSolids(R, out) { out.length = 0; if (R.hut) { if (R.frame) { const [x, z] = toWorld(R, (R.hut.x0 + R.hut.x1) / 2, (R.hut.z0 + R.hut.z1) / 2); out.push({ type: 'circ', x, z, r: 2.0 }); } else out.push({ type: 'box', x0: R.hut.x0, x1: R.hut.x1, z0: R.hut.z0, z1: R.hut.z1 }); } if (R.things) for (const t of R.things) out.push(t); return out; }
 const found = [], _fp = new THREE.Vector3(), _kv = new THREE.Vector3(), _kk = new THREE.Vector3();
 const FISTS = /^(jab|cross|hook|body|haymaker|combo|guard)/;
 
@@ -68,7 +70,7 @@ export class Walker {
 
   // Stand somewhere, facing a way.
   place(x, z, h) {
-    const R = this.roof; if (R && (x < R.x0 - 3 || x > R.x1 + 3 || z < R.z0 - 3 || z > R.z1 + 3)) this.roof = null;          // (put somewhere off the roof: back in the street)
+    const R = this.roof; if (R && !onRoof(R, x, z, 3)) this.roof = null;          // (put somewhere off the roof: back in the street)
     this.climbY = null;
     this.x = this.px = x; this.z = this.pz = z; this.h = h; this.vx = this.vz = this.vy = 0; this.speed = 0; this.crouch = 0; this.crouching = false; this.down = 0; this.downT = 0;
     if (this.body) { this.body.ragOn = false; this.body.act = null; this.body.old = null; this.body.snapW = 0; this.body.dead = false; }
@@ -263,7 +265,7 @@ export class Walker {
       for (const o of list) { const dx = this.x - o.x, dz = this.z - o.z, d = Math.hypot(dx, dz), r = RAD + o.r; if (d >= r || d < 1e-5) continue; this.x += dx / d * (r - d); this.z += dz / d * (r - d); }
     }
     if (this.interior) { this.interior.keepIn(this, RAD); return; }
-    if (this.roof) { const R = this.roof; this.x = clamp(this.x, R.x0 + RAD, R.x1 - RAD); this.z = clamp(this.z, R.z0 + RAD, R.z1 - RAD); return; }          // (the parapet keeps you on the roof)
+    if (this.roof) { [this.x, this.z] = clampRoof(this.roof, this.x, this.z, RAD); return; }          // (the parapet keeps you on the roof)
     if (this.climbY != null) return;
     pushFromWater(this, 0.7);                                               // the river is a wall (the bridges are fine)
     // The sea, steep slopes and the edge of the world.

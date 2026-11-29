@@ -124,6 +124,22 @@ try {
   check('a building turned to its street can be walked into from the pavement in front of it', in0.found >= in0.tried * 0.7, JSON.stringify(in0));
   const pl = await P.evaluate(async () => { const N = await import('./src/newcity.js'), V = await import('./src/venues.js'), k = {}; for (const p of N.netPlaces()) k[p.kind] = (k[p.kind] || 0) + 1; return { k, want: Object.values(V.VENUE_TYPES).filter(t => t.tier > 0).map(t => t.kind) }; });
   check('every kind of place to rob is somewhere in the new city (and on the map): petrol stations, shops, pawn shops, pharmacies, liquor and electronics stores, cash exchanges, jewellers, casinos, art galleries, banks, museums', pl.want.every(k => pl.k[k] > 0) && pl.k.petrol >= 10 && pl.k.museum >= 1, JSON.stringify(pl.k));
+  const rf = await P.evaluate(async () => {
+    const g = window.__game, Rf = await import('./src/roofs.js'), L = await import('./src/netlots.js');
+    for (const P of L.netLots().filter(l => l.zone === 'down' && !l.back).slice(0, 30)) { g.city.loadNow(P.cx, P.cz, 0); if ([...Rf.ROOFS.values()].some(r => r.frame && r.ladder && Math.abs(Math.sin(Math.atan2(r.frame.s, r.frame.c) * 2)) > 0.2)) break; }
+    const R = [...Rf.ROOFS.values()].find(r => r.frame && r.ladder && Math.abs(Math.sin(Math.atan2(r.frame.s, r.frame.c) * 2)) > 0.2); if (!R) return { none: true, n: Rf.ROOFS.size };
+    if (!g.game.onFoot) g.leaveCar(true); g.walker.place(R.ladder.x, R.ladder.z, R.ladder.h); for (let i = 0; i < 5; i++) g.tick(1 / 30);
+    const near = Rf.ladderNear(g.walker.x, g.walker.z) === R, keyed = Rf.ROOFS.get(R.id) === R;
+    g.startClimb(R, 1); for (let i = 0; i < 30 * 20 && g.game.climb; i++) g.tick(1 / 30);
+    const up = { roof: g.walker.roof === R, y: +(g.walker.y - R.y).toFixed(2), on: Rf.onRoof(R, g.walker.x, g.walker.z) };
+    // Walk off towards the edge for three seconds: the parapet holds you, on the roof.
+    const k = g.input.keys; g.walker.h = R.ladder.h + Math.PI; k.KeyW = true; for (let i = 0; i < 90; i++) g.tick(1 / 30); k.KeyW = false;
+    const edge = { roof: g.walker.roof === R, on: Rf.onRoof(R, g.walker.x, g.walker.z, 0.05) };
+    for (let i = 0; i < 30; i++) g.tick(1 / 30);
+    const heli = g.rides.list.find(r => r.roof === R.id), padOn = Rf.onRoof(R, R.pad.x, R.pad.z), doorOn = R.hut ? Rf.onRoof(R, R.hut.door.x, R.hut.door.z, 0.5) : false;
+    return { near, keyed, up, edge, heli: !!heli, padOn, doorOn, turn: +Math.atan2(R.frame.s, R.frame.c).toFixed(2) };
+  });
+  check('the new city\'s towers have helipads too, turned with their buildings: up the ladder onto the roof, the parapet holds you, the pad and the lift room\'s door on the roof, a helicopter waiting', !rf.none && rf.near && rf.keyed && rf.up.roof && Math.abs(rf.up.y) < 0.3 && rf.up.on && rf.edge.roof && rf.edge.on && rf.padOn && rf.doorOn && rf.heli, JSON.stringify(rf));
   check('every city race runs along the new streets (its gates and its start on the road)', v0.races.every(r => r.cps >= 3 && r.onRoad && r.world), JSON.stringify(v0.races));
   const st0 = await P.evaluate(async () => {
     const g = window.__game; g.story.abandon && g.story.abandon(); const M = g.story.available()[0]; if (!M) return { none: true };

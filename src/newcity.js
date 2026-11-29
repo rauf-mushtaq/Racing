@@ -11,6 +11,7 @@ import { lotsIn, zoneOf, netLots } from './netlots.js';
 import { addCollider, removeColliders } from './city.js';
 import { buildVenue, venueKindFor, VENUE_HOOK, placeVenue } from './venues.js';
 import { heightBL } from './hills.js';
+import { ROOF_HOOK, rekeyRoof } from './roofs.js';
 import { hash3 } from './util.js';
 
 export const CURB = 0.15, MEDIAN_H = 0.18, PAVE = 4.5;
@@ -188,8 +189,8 @@ function rotBuild(city, ctx, P, e, fn) {
   for (const k in ctx.L) Ls[k] = ctx.L[k].length;
   const lifts = [];
   if (ctx.hilly) for (const k of keys) if (GROUND_KEYS.has(k)) { const g = ctx.gb[k], old = g.lift; lifts.push([g, old]); g.lift = (x, y, z) => { const [X, Z] = R(x, z); return heightBL(X, Z); }; }
-  const venues = VENUE_HOOK.list = []; ctx.noRoofs = true;
-  try { fn(lot, faces); } finally { VENUE_HOOK.list = null; ctx.noRoofs = false; for (const [g, old] of lifts) g.lift = old; }
+  const venues = VENUE_HOOK.list = [], roofs = ROOF_HOOK.list = [];
+  try { fn(lot, faces); } finally { VENUE_HOOK.list = null; ROOF_HOOK.list = null; for (const [g, old] of lifts) g.lift = old; }
   // The meshes.
   keys.forEach((k, i) => {
     const g = ctx.gb[k], p = g.p, n = g.n;
@@ -202,11 +203,11 @@ function rotBuild(city, ctx, P, e, fn) {
     const Q = [R(C.x0, C.z0), R(C.x1, C.z0), R(C.x1, C.z1), R(C.x0, C.z1)];
     let zmin = 1e9, zmax = -1e9; for (const q of Q) { zmin = Math.min(zmin, q[1]); zmax = Math.max(zmax, q[1]); }
     const span = z => { let lo = 1e9, hi = -1e9; for (let k = 0; k < 4; k++) { const a = Q[k], b = Q[(k + 1) % 4]; if ((a[1] <= z && b[1] >= z) || (b[1] <= z && a[1] >= z)) { const x = Math.abs(b[1] - a[1]) < 1e-6 ? a[0] : a[0] + (z - a[1]) / (b[1] - a[1]) * (b[0] - a[0]); lo = Math.min(lo, x); hi = Math.max(hi, x); } } return [lo, hi]; };
-    const st = Math.max(0.5, Math.min(1.5, (zmax - zmin) / 2)), bc = R((C.x0 + C.x1) / 2, (C.z0 + C.z1) / 2), size = Math.min(C.x1 - C.x0, C.z1 - C.z0); let first = true;      // (bc, size: the whole building's middle and its narrower side, for walking in: main.js buildingNear)
+    const st = Math.max(0.5, Math.min(1.5, (zmax - zmin) / 2)), bc = R((C.x0 + C.x1) / 2, (C.z0 + C.z1) / 2), size = Math.min(C.x1 - C.x0, C.z1 - C.z0), blocal = { x0: C.x0, x1: C.x1, z0: C.z0, z1: C.z1 }, frame = { cx, cz, c, s }; let first = true;      // (bc, size: the whole building's middle and its narrower side, for walking in: main.js buildingNear)
     for (let z = zmin; z < zmax - 0.05; z += st) {
       const za = z, zb = Math.min(zmax, z + st), [l0, h0] = span(Math.min(zmax, za + 0.001)), [l1, h1] = span(Math.max(zmin, zb - 0.001)), lo = Math.min(l0, l1), hi = Math.max(h0, h1);
       if (!(hi - lo > 0.05)) continue;
-      const B = first ? C : { ...C }; first = false; B.x0 = lo; B.x1 = hi; B.z0 = za; B.z1 = zb; B.bc = bc; B.size = size; addCollider(B, ctx.colliders);
+      const B = first ? C : { ...C }; first = false; B.x0 = lo; B.x1 = hi; B.z0 = za; B.z1 = zb; B.bc = bc; B.size = size; if (C.bld) { B.blocal = blocal; B.frame = frame; } addCollider(B, ctx.colliders);
     }
   }
   // The things set out as instances (hedges, bushes, billboards, parked cars...).
@@ -214,6 +215,14 @@ function rotBuild(city, ctx, P, e, fn) {
     const it = ctx.L[k][j];
     if (Array.isArray(it)) { [it[0], it[1]] = R(it[0], it[1]); if (k === 'hedges') it[4] = -phi; }
     else if (it && typeof it.x === 'number') { [it.x, it.z] = R(it.x, it.z); if (typeof it.yaw === 'number') it.yaw -= phi; if (typeof it.h === 'number') it.h -= phi; }
+  }
+  // The roofs with a helipad (roofs.js): their rectangles stay square in the building's own frame; the pad, the lift room's door and the ladder are turned.
+  for (const r of roofs) {
+    if (r.frame) continue; r.frame = { cx, cz, c, s };
+    [r.pad.x, r.pad.z] = R(r.pad.x, r.pad.z); r.pad.h -= phi;
+    if (r.hut) [r.hut.door.x, r.hut.door.z] = R(r.hut.door.x, r.hut.door.z);
+    if (r.ladder) { const L = r.ladder; [L.x, L.z] = R(L.x, L.z); [L.tx, L.tz] = R(L.tx, L.tz); [L.lx, L.lz] = R(L.lx, L.lz); L.h -= phi; }
+    rekeyRoof(r);
   }
   // The places: their doors, and the dealer's cars on show and the spot where a car you buy is left.
   const turn = (dx, dz) => [dx * c - dz * s, dx * s + dz * c];

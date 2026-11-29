@@ -1607,7 +1607,6 @@ export class City {
   // The roof of a tower with a helipad (roofs.js): the pad (concrete, a yellow ring and an H) in the middle, a lift room in one corner with its door
   // towards the pad, and a steel ladder with a safety cage up the outside of the wall from the pavement to over the parapet. No random numbers.
   rooftop(ctx, b, top, faces) {
-    if (ctx.noRoofs) return;                                                                     // (the new city's buildings are turned to their streets: no helipad roofs there yet)
     const G = ctx.gb, cx = (b.x0 + b.x1) / 2, cz = (b.z0 + b.z1) / 2, w = b.x1 - b.x0, d = b.z1 - b.z0, y = top + 0.03, lift = ctx.hilly ? ctx.base : (ctx.baseY || 0);
     // (the paint is drawn with the building's own pieces, not the road markings': those follow the ground under them, and on a hill that is below the roof)
     const yellow = new THREE.Color(0.95, 0.76, 0.12), conc = new THREE.Color(0.58, 0.58, 0.56), white = new THREE.Color(0.92, 0.92, 0.9);
