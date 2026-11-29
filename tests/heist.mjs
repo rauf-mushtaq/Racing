@@ -54,10 +54,10 @@ try {
       for (const a of H.actors) { a.alive = false; a.remove = true; }                          // (nobody to stop you, to see that the things can be taken)
       for (const it of R.items) if (it.value) H.finish(it);
       const r = { kind, items, loot: H.loot, staff: H.actors.filter(a => a.role !== 'customer').length, cams: R.cams.length, active: g.interior.active };
-      g.leaveVenue(true); return r;
+      H.loot = 0; g.leaveVenue(true); g.game.carried = 0; g.settings.cash = 0; if (g.game.chaseOn) g.endChase(); return r;      // (nothing carried out: the hold-ups below start from nothing)
     }, kind);
     const worth = info.find(t => t.kind === kind).worth.replace(/[$,]/g, '').split(/\s*–\s*/).map(Number);
-    check('a ' + kind + ' store/room: its own things to take, worth about what it says (' + worth.join('–') + ')', x.active && x.staff >= 1 && x.loot >= worth[0] * 0.8 && x.loot <= worth[1] * 1.4, JSON.stringify(x));
+    check('the ' + kind + ': its own room and things to take, worth about what it says (' + worth.join('–') + ')', x.active && x.staff >= 1 && x.loot >= worth[0] * 0.8 && x.loot <= worth[1] * 1.4, JSON.stringify(x));
   }
 
   console.log('a hold-up at the petrol station');

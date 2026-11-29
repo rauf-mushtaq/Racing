@@ -122,6 +122,8 @@ try {
     return { tried, found, kinds };
   });
   check('a building turned to its street can be walked into from the pavement in front of it', in0.found >= in0.tried * 0.7, JSON.stringify(in0));
+  const pl = await P.evaluate(async () => { const N = await import('./src/newcity.js'), V = await import('./src/venues.js'), k = {}; for (const p of N.netPlaces()) k[p.kind] = (k[p.kind] || 0) + 1; return { k, want: Object.values(V.VENUE_TYPES).filter(t => t.tier > 0).map(t => t.kind) }; });
+  check('every kind of place to rob is somewhere in the new city (and on the map): petrol stations, shops, pawn shops, pharmacies, liquor and electronics stores, cash exchanges, jewellers, casinos, art galleries, banks, museums', pl.want.every(k => pl.k[k] > 0) && pl.k.petrol >= 10 && pl.k.museum >= 1, JSON.stringify(pl.k));
   check('every city race runs along the new streets (its gates and its start on the road)', v0.races.every(r => r.cps >= 3 && r.onRoad && r.world), JSON.stringify(v0.races));
   const st0 = await P.evaluate(async () => {
     const g = window.__game; g.story.abandon && g.story.abandon(); const M = g.story.available()[0]; if (!M) return { none: true };

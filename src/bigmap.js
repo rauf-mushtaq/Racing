@@ -3,7 +3,9 @@
 // what is there and how far, with SET WAYPOINT and TELEPORT HERE (not during a race or a police chase; it asks twice, so a stray tap cannot throw you across
 // the world). Everything but the land is drawn live from the same numbers the game uses (the roads, the blocks, the river), so it is sharp at any zoom.
 import { NET, EDGES as NET_EDGES } from './roadnet.js';
-import { VENUES } from './venues.js';
+import { VENUES, VENUE_TYPES } from './venues.js';
+const PLACE_ICON = { petrol: 'P', shop: 'S', pawn: '$', pharmacy: '+', liquor: 'L', electronics: 'E', exchange: '€', jeweller: 'J', casino: 'C', gallery: 'A', bank: 'B', museum: 'M', gym: 'G' };
+import { netPlaces } from './newcity.js';
 import { $, clamp, hash3 } from './util.js';
 import { N, SP, hw, isBlvd, EDGE, blockRect, isPark } from './city.js';
 import { LANDMARKS, SIGNATURE } from './grid.js';
@@ -214,6 +216,15 @@ export class BigMap {
       c.fillStyle = m.col; c.strokeStyle = '#fff'; c.lineWidth = 2.5; c.beginPath(); c.arc(0, 0, 11, 0, 7); c.fill(); c.stroke();
       c.fillStyle = '#111'; c.font = '800 14px Barlow, sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText(m.g, 0, 1); if (q > 0.04) this.label(c, m.name, fs - 1, '#1f2a3f', -22);
     });
+    // The places to rob (and the gyms): a small coloured disc with a letter, red for the hardest; the name when zoomed in. In the new city all of them,
+    // worked out from its plots; in the old one, those built so far.
+    { const places = NET.on ? netPlaces() : [...VENUES.values()], tierCol = ['#3a9d5a', '#3a9d5a', '#d9a21b', '#e0662a', '#c4202a', '#7a1fa2'];
+      for (const v of places) {
+        const T = VENUE_TYPES[v.kind], ic = PLACE_ICON[v.kind]; if (!T || !ic) continue;
+        this.at(c, s, v.x, v.z, () => { const r = q > 0.05 ? 9 : 6; c.fillStyle = T.gym ? '#2b6fd6' : tierCol[T.tier] || '#888'; c.strokeStyle = '#fff'; c.lineWidth = 1.8; c.beginPath(); c.arc(0, 0, r, 0, 7); c.fill(); c.stroke();
+          if (q > 0.03) { c.fillStyle = '#fff'; c.font = `800 ${r + 3}px Barlow, sans-serif`; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText(ic, 0, 1); }
+          if (q > 0.5) this.label(c, T.name, fs - 3, '#1f2a3f', -16); });
+      } }
     for (const v of VENUES.values()) if (v.kind === 'dealer') { icon(v.x, v.z, '#e8a317', '$'); if (q > 0.05) this.at(c, s, v.x, v.z, () => this.label(c, 'SUNSET MOTORS', fs - 1, '#1f2a3f', -22)); }       // (the car dealership)
   }
   drawMarks(c, s) {
