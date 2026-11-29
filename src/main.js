@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { Mocap } from './mocap.js';
 import { Life, housePrice } from './life.js';
-import { dress } from './wear.js';
+import { dress, canStripLegs } from './wear.js';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
@@ -355,7 +355,7 @@ async function build() {
   });
   walker.placeWeapon = w => arsenal.place(w);
   interior = new Interior({ scene, camera, renderer, walker, audio, get hud() { return hud; }, shadows: Q.shadows ? (Q.shadow >= 2048 ? 2 : 1) : 0 });
-  life = new Life({ settings, save, toast: (t, s) => hud.toast(t, s), audio, get gym() { return gym; }, dress: () => dressAll() });          // (money, houses, drinks, what you wear: life.js)
+  life = new Life({ settings, save, toast: (t, s) => hud.toast(t, s), audio, get gym() { return gym; }, dress: () => dressAll(), canStripLegs: () => !walker.person || canStripLegs(walker.person) });          // (money, houses, drinks, what you wear: life.js)
   walker.onPerson = () => dressAll(); if (seated) seated.onPerson = () => dressAll(); dressAll();
   heist = new Heist({ scene, interior, walker, arsenal, audio, fx: police.fx, shop: k => life.shop(k), toast: (t, s) => hud.toast(t, s), startWanted: stars => startWanted('robbery', stars), hurt: d => hurtPlayer(d), shake: v => { game.shake = Math.max(game.shake, v); } });
   settings.cash = settings.cash || 0;

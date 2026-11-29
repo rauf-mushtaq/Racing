@@ -64,6 +64,11 @@ export const CLOTHES = [
   { id: 'specs', slot: 'eyes', name: 'GLASSES', price: 95, blurb: 'Clear lenses in tortoiseshell frames.' },
 ];
 export const WEAR_ITEMS = Object.fromEntries([...JEWELLERY, ...CLOTHES].map(i => [i.id, i]));
+// The clothes the character came in (part of their model: wear.js takes them off by putting skin and a vest or boxer shorts in their place).
+export const OWN = [
+  { id: 'own_top', slot: 'top', own: true, name: 'THE TOP YOU CAME IN', price: 0, blurb: 'Take it off: underneath, a plain vest (or put a new top on, which takes it off too).' },
+  { id: 'own_legs', slot: 'legs', own: true, name: 'THE TROUSERS YOU CAME IN', price: 0, blurb: 'Take them off: underneath, boxer shorts (or put new trousers on).' },
+];
 export const SLOTS = ['top', 'legs', 'head', 'eyes', 'ears', 'neck', 'wrist', 'ring'];
 // What everyone starts with in the wardrobe besides what they have on: a white T-shirt and blue jeans (store.js).
 export const STARTER_CLOTHES = ['tee_white', 'jeans_blue'];
@@ -83,7 +88,7 @@ export class Life {
   get S() { return this.env.settings; }
   get cash() { return this.S.cash || 0; }
   pay(n) { if (this.cash < n) return false; this.S.cash = this.cash - n; this.env.save(); return true; }
-  owns(id) { return !!(this.S.owned && this.S.owned[id]); }
+  owns(id) { return id === 'own_top' || id === 'own_legs' || !!(this.S.owned && this.S.owned[id]); }
   worn(slot) { return (this.S.wear || {})[slot] || null; }
   // ---- Drinks: what they do to you ----------------------------------------------------------------------------------------------------------------------
   // (How much quicker training is now, and how much quicker the sprint: all the drinks still working, multiplied.)
@@ -107,7 +112,20 @@ export class Life {
     if (!this.owns(id)) { if (!this.pay(it.price)) { this.toast('NOT ENOUGH MONEY', 1.2); return false; } (this.S.owned || (this.S.owned = {}))[id] = true; this.toast(it.name + ': YOURS', 1.4); }
     this.wear(id); return true;
   }
-  wear(id) { const it = WEAR_ITEMS[id]; if (!it || !this.owns(id)) return false; (this.S.wear || (this.S.wear = {}))[it.slot] = this.worn(it.slot) === id ? null : id; this.env.save(); this.env.dress && this.env.dress(); this.render(); return true; }
+  // Put on, or take off. A top or trousers taken off leaves the vest or boxer shorts (null is what you came in: 'own_top', 'own_legs').
+  wear(id) {
+    const W = this.S.wear || (this.S.wear = {});
+    if (id === 'own_top' || id === 'own_legs') {
+      const slot = id === 'own_top' ? 'top' : 'legs';
+      if (slot === 'legs' && W.legs == null && this.env.canStripLegs && !this.env.canStripLegs()) { this.toast('THESE CANNOT COME OFF: TRY ANOTHER CHARACTER', 1.8); return false; }
+      W[slot] = W[slot] == null ? 'bare' : null;
+    } else {
+      const it = WEAR_ITEMS[id]; if (!it || !this.owns(id)) return false;
+      W[it.slot] = this.worn(it.slot) === id ? (it.slot === 'top' || it.slot === 'legs' ? 'bare' : null) : id;
+    }
+    this.env.save(); this.env.dress && this.env.dress(); this.render(); return true;
+  }
+  wearing(it) { return it.own ? this.worn(it.slot) == null : this.worn(it.slot) === it.id; }
   // ---- Houses ----------------------------------------------------------------------------------------------------------------------------------------
   homes() { return this.S.homes || (this.S.homes = []); }
   ownsHouse(v) { return !!v && this.homes().some(h => h.id === v.id); }
@@ -153,8 +171,8 @@ export class Life {
     const sub = kind === 'cafe' ? 'Drinks. The good ones help you train; the bad ones set you back.' : kind === 'wardrobe' ? 'Everything you own: tap to put it on or take it off. With nothing on top or below, you are in your own clothes.' : 'Bought, it is yours for good: tap it again to put it on or take it off.';
     if (kind === 'wardrobe' && !list.length) { this.card.innerHTML = `<div class="sm-box"><div class="sm-head"><b>${title}</b></div><p class="sm-sub">Nothing yet: the clothing store and the jeweller sell things to wear.</p><button class="sm-close" data-close="1">CLOSE (ESC)</button></div>`; this.card.classList.remove('hidden'); return; }
     const rows = list.map((it, i) => {
-      const own = kind !== 'cafe' && this.owns(it.id), on = own && this.worn(it.slot) === it.id;
-      const btn = kind === 'cafe' ? `BUY ${money(it.price)}` : on ? 'TAKE OFF' : own ? 'WEAR' : `BUY ${money(it.price)}`;
+      const own = kind !== 'cafe' && this.owns(it.id), on = own && this.wearing(it);
+      const btn = kind === 'cafe' ? `BUY ${money(it.price)}` : on ? 'TAKE OFF' : it.own ? 'PUT BACK ON' : own ? 'WEAR' : `BUY ${money(it.price)}`;
       const dis = kind === 'cafe' || !own ? this.cash < it.price : false;
       return `<div class="sm-row ${on ? 'on' : ''} ${it.good === false ? 'bad' : it.good ? 'good' : ''}"><div><b>${i + 1}. ${it.name}</b><p>${it.blurb}</p></div><button data-i="${it.id}" ${dis ? 'disabled' : ''}>${btn}</button></div>`;
     }).join('');
@@ -167,7 +185,7 @@ export class Life {
     const t = Math.round((this.trainK - 1) * 100), s = Math.round((this.sprintK - 1) * 100);
     return `<p class="sm-fx">Right now: training ${t >= 0 ? t + '% quicker' : -t + '% slower'}${s ? `, sprint ${s > 0 ? s + '% quicker' : -s + '% slower'}` : ''}.</p>`;
   }
-  items() { return this.cur === 'cafe' ? DRINKS : this.cur === 'jewellery' ? JEWELLERY : this.cur === 'wardrobe' ? [...CLOTHES, ...JEWELLERY].filter(i => this.owns(i.id)).sort((a, b) => SLOTS.indexOf(a.slot) - SLOTS.indexOf(b.slot)) : CLOTHES; }
+  items() { return this.cur === 'cafe' ? DRINKS : this.cur === 'jewellery' ? JEWELLERY : this.cur === 'wardrobe' ? [...OWN, ...CLOTHES, ...JEWELLERY].filter(i => this.owns(i.id)).sort((a, b) => SLOTS.indexOf(a.slot) - SLOTS.indexOf(b.slot)) : [...OWN, ...CLOTHES]; }
   act(id) { if (this.cur === 'cafe') this.drink(id); else if (this.owns(id)) this.wear(id); else this.buyWear(id); this.render(); this.env.onChange && this.env.onChange(); }
 }
 

@@ -47,12 +47,26 @@ try {
     const r1 = { a, b, starters, top: !!(top && top.isSkinnedMesh && top.skeleton === body.skeleton), legs: !!(legs && legs.isSkinnedMesh && legs.skeleton === body.skeleton), tris: top ? top.geometry.index.count / 3 : 0 };
     L.wear('tee_white'); const swapped = S.wear.top === 'tee_white' && !!P0.worn.find(o => o.name === 'wear-tee_white') && !P0.worn.find(o => o.name === 'wear-leather_jacket');
     L.shop('wardrobe'); const rows = document.querySelectorAll('#shopmenu:not(.hidden) .sm-row').length; L.close();
-    L.wear('tee_white'); L.wear('jeans_blue'); const own = !S.wear.top && !S.wear.legs && P0.worn.length === 0;
-    return { ...r1, swapped, rows, own };
+    // Taking them off: the vest and boxer shorts (what you came in stays off); and what you came in can go back on.
+    const bodyNow = () => P0.meshes.find(o => o.isSkinnedMesh && o.material.name === 'body'), full = P0.body0.index.count;
+    L.wear('tee_white'); L.wear('jeans_blue'); g.tick(1 / 60);
+    const bare = { top: S.wear.top, legs: S.wear.legs, vest: !!P0.worn.find(o => o.name === 'wear-vest'), boxers: !!P0.worn.find(o => o.name === 'wear-boxers'), skin: !!P0.worn.find(o => o.name === 'skin'), hidden: full - bodyNow().geometry.index.count };
+    L.wear('own_top'); L.wear('own_legs'); g.tick(1 / 60);
+    const own = !S.wear.top && !S.wear.legs && P0.worn.length === 0 && bodyNow().geometry === P0.body0;
+    return { ...r1, swapped, rows, bare, own };
   });
   check('clothes to change into: a leather jacket and jeans, made to fit the body and moving with its skeleton', cl.a && cl.b && cl.top && cl.legs && cl.tris > 200, JSON.stringify(cl));
   check('a white T-shirt and blue jeans in the wardrobe from the start; one top swapped for another', cl.starters && cl.swapped, JSON.stringify(cl));
-  check('the wardrobe lists what you own; take it all off and you are in your own clothes again', cl.rows >= 3 && cl.own, JSON.stringify(cl));
+  check('the wardrobe lists what you own (and the clothes you came in)', cl.rows >= 5, JSON.stringify(cl));
+  check('take your clothes off: what you came in comes off too, skin where it was, a vest and boxer shorts', cl.bare.top === 'bare' && cl.bare.legs === 'bare' && cl.bare.vest && cl.bare.boxers && cl.bare.skin && cl.bare.hidden > 1000, JSON.stringify(cl));
+  check('and the clothes you came in can go back on', cl.own, JSON.stringify(cl));
+  const sk = await P.evaluate(async () => {
+    const g = window.__game, w = g.walker, L = g.life; w.setOutfit('sofia'); await new Promise(r => { const t = setInterval(() => { if (w.person && w.person.key === 'sofia') { clearInterval(t); r(); } }, 50); });
+    const legs = L.wear('own_legs'), top = L.wear('own_top'), S = g.settings, out = { legs, top, wearTop: S.wear.top, wearLegs: S.wear.legs ?? null };
+    L.wear('own_top'); w.setOutfit('maya'); await new Promise(r => { const t = setInterval(() => { if (w.person && w.person.key === 'maya') { clearInterval(t); r(); } }, 50); });
+    return out;
+  });
+  check('a long skirt cannot come off (there are no legs under it in the model), but the top can', !sk.legs && sk.top && sk.wearTop === 'bare' && sk.wearLegs === null, JSON.stringify(sk));
 
   console.log('drinks');
   const dr = await P.evaluate(() => {

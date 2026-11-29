@@ -120,6 +120,9 @@ export const GARMENTS = {
   joggers: { part: 'legs', len: 'long', off: 1.3, fabric: 'fleece', colour: 0x6c6e72 },
   cargo: { part: 'legs', len: 'long', off: 1.3, fabric: 'twill', colour: 0x4b5038 },
   shorts: { part: 'legs', len: 'short', off: 1.1, fabric: 'cotton', colour: 0x22304c },
+  // What you have on with your own clothes taken off and nothing else on: a plain vest, and boxer shorts.
+  vest: { part: 'top', sleeves: 'none', off: 0.45, fabric: 'cotton', colour: 0xe9e7e1 },
+  boxers: { part: 'legs', len: 'brief', off: 0.55, fabric: 'cotton', colour: 0x2b2d33 },
 };
 const GEO = new Map(), FAB = new Map(), GMAT = new Map();
 // A fabric's surface: a tiling height map (for bumpMap) and a little variation in its colour, drawn once.
@@ -156,26 +159,34 @@ function garmentMat(id) {
   GMAT.set(id, m); return m;
 }
 // The garment's shape for one model: the body's triangles it covers, pushed out, with a cloth texture's coordinates (wrapped round the body).
-function garmentGeo(P, id) {
-  const G = GARMENTS[id], key = P.file + '|' + G.part + '|' + (G.sleeves || G.len) + '|' + G.off; if (GEO.has(key)) return GEO.get(key);
-  const body = P.meshes.find(o => o.isSkinnedMesh && [].concat(o.material).some(m => m && m.name === 'body')); if (!body) return null;
-  const geo = body.geometry, pos = geo.attributes.position, nor = geo.attributes.normal, si = geo.attributes.skinIndex, sw = geo.attributes.skinWeight, uvA = geo.attributes.uv, idx = geo.index, sk = body.skeleton;
+const bodyOf = P => P.meshes.find(o => o.isSkinnedMesh && [].concat(o.material).some(m => m && m.name === 'body'));
+// Which of the body's vertices a garment covers: part 'top' (sleeves 'long' | 'short' | 'none') or 'legs' (len 'long' | 'short' | 'brief').
+function select(P, part, opt, strip = false) {          // (strip: what is taken off: a little more generous, to the wrists and over the waist)
+  const body = P.body0 ? { geometry: P.body0, skeleton: bodyOf(P).skeleton } : bodyOf(P);
+  const geo = body.geometry, pos = geo.attributes.position, si = geo.attributes.skinIndex, sw = geo.attributes.skinWeight, sk = body.skeleton;
   const names = sk.bones.map(b => b.name), bz = n => { const i = names.indexOf(n); return i < 0 ? null : _m.copy(sk.boneInverses[i]).invert().elements[14]; };
   const bp = n => { const i = names.indexOf(n); return i < 0 ? null : new THREE.Vector3().setFromMatrixPosition(_m.copy(sk.boneInverses[i]).invert()); };
   const waist = bz('Bip01_Pelvis') + 7, neck = bz('Bip01_Neck') - 1.5, ankle = bz('Bip01_L_Foot') + 6, knee = bz('Bip01_L_Calf') + 4, shoulders = [bp('Bip01_L_UpperArm'), bp('Bip01_R_UpperArm')];
   const cls = n => /Head|Neck|Eye|Jaw|Ponytail|Hair|Brow|Lip|Teeth|Tongue/.test(n) ? 'head' : /Hand|Finger/.test(n) ? 'hand' : /UpperArm/.test(n) ? 'up' : /Forearm/.test(n) ? 'fore' : /Thigh|Calf/.test(n) ? 'leg' : /Foot|Toe/.test(n) ? 'foot' : /Pelvis/.test(n) ? 'pelvis' : 'trunk';
-  const C = names.map(cls), keep = new Uint8Array(pos.count), v = new THREE.Vector3();
+  const C = names.map(cls), keep = new Uint8Array(pos.count), v = new THREE.Vector3(), low = opt === 'short' ? knee : opt === 'brief' ? knee + 0.55 * (waist - knee) : ankle;
   for (let i = 0; i < pos.count; i++) {
     const w = { head: 0, hand: 0, up: 0, fore: 0, leg: 0, foot: 0, pelvis: 0, trunk: 0 };
     for (let k = 0; k < 4; k++) { const wk = sw.getComponent(i, k); if (wk > 0) w[C[si.getComponent(i, k)]] += wk; }
     const z = pos.getZ(i); v.fromBufferAttribute(pos, i);
-    if (w.head > 0.3 || w.hand > 0.25 || w.foot > 0.4) continue;
-    if (G.part === 'top') {
+    if (w.head > 0.3 || w.hand > (strip ? 0.85 : 0.25) || w.foot > 0.4) continue;
+    if (part === 'top') {
       const arm = w.up + w.fore;
-      if (arm >= 0.5) { if (G.sleeves === 'long' || (w.fore < 0.25 && Math.min(...shoulders.map(s => s ? v.distanceTo(s) : 1e9)) < 17)) keep[i] = 1; }
-      else if (w.leg < 0.5 && z >= waist - 2 && z < neck) keep[i] = 1;
-    } else if (arm0(w) < 0.3 && z < waist + 3 && z > (G.len === 'short' ? knee : ankle)) keep[i] = 1;
+      if (arm >= 0.5) { if (opt === 'long' || (opt === 'short' && w.fore < 0.25 && Math.min(...shoulders.map(s => s ? v.distanceTo(s) : 1e9)) < 17)) keep[i] = 1; }
+      else if ((strip || w.leg < 0.5) && z >= waist - 5 && z < neck) keep[i] = 1;
+    } else if (arm0(w) < 0.3 && z < waist + 10 && z > low) keep[i] = 1;          // (a top's hem and trousers' waistband overlap: no gap between them)
   }
+  return keep;
+}
+function garmentGeo(P, id) {
+  const G = GARMENTS[id], key = P.file + '|' + G.part + '|' + (G.sleeves || G.len) + '|' + G.off; if (GEO.has(key)) return GEO.get(key);
+  const body = bodyOf(P); if (!body) return null;
+  const geo = P.body0 || body.geometry, pos = geo.attributes.position, nor = geo.attributes.normal, si = geo.attributes.skinIndex, sw = geo.attributes.skinWeight, idx = geo.index;
+  const keep = select(P, G.part, G.sleeves || G.len);
   // The triangles all of whose corners are kept, on vertices of their own.
   const map = new Int32Array(pos.count).fill(-1), tri = [], src = [];
   for (let t = 0; t < idx.count; t += 3) {
@@ -204,11 +215,68 @@ function garmentMesh(P, id) {
   body.parent.add(m); return m;
 }
 
-// Put on a person what is worn: wear = { slot: item id } (anything else they had on comes off).
+// ---- Taking off what a character came in -------------------------------------------------------------------------------------------------------------
+// Their own clothes are painted on their body, so taking them off hides the body's top half (the torso and arms) or bottom half (hips to ankles) and
+// draws it again in skin (the colour of their own face), and over that goes what you put on: a new top or trousers, or, with nothing chosen, a plain
+// vest and boxer shorts. (A long skirt or a robe cannot come off: the legs under it are not in the model, so there would be nothing to show.)
+const REG = new Map(), SKIN = new Map();
+function regions(P) {
+  if (REG.has(P.file)) return REG.get(P.file);
+  const body = bodyOf(P), geo = P.body0 || body.geometry, idx = geo.index, pos = geo.attributes.position, top = select(P, 'top', 'long', true), legs = select(P, 'legs', 'long', true);
+  // (a skirt or a robe: at mid-thigh, the cloth stands well out from the bones of the legs; trousers stay within about 11 cm of them)
+  const sk = body.skeleton, names = sk.bones.map(b => b.name), bm = n => _m.copy(sk.boneInverses[names.indexOf(n)]).invert(), bp = n => new THREE.Vector3().setFromMatrixPosition(bm(n));
+  const lo = bm('Bip01_L_Calf').elements[14] + 6, hi = bm('Bip01_Pelvis').elements[14] - 14, segs = ['L', 'R'].map(s => [bp(`Bip01_${s}_Thigh`), bp(`Bip01_${s}_Calf`)]), line = new THREE.Line3(), q = new THREE.Vector3(), v = new THREE.Vector3();
+  const used = new Uint8Array(pos.count); for (let t = 0; t < idx.count; t++) used[idx.getX(t)] = 1;
+  const d = []; for (let i = 0; i < pos.count; i++) { if (!used[i]) continue; const z = pos.getZ(i); if (z < lo || z > hi) continue; v.fromBufferAttribute(pos, i); let m = 1e9; for (const [a, b] of segs) { line.set(a, b); line.closestPointToPoint(v, true, q); m = Math.min(m, q.distanceTo(v)); } d.push(m); }
+  d.sort((a, b) => a - b); const p90 = d.length ? d[Math.floor(d.length * 0.9)] : 0;
+  const R = { top, legs, skirt: p90 > 12.5, geo: new Map(), idx };
+  REG.set(P.file, R); return R;
+}
+// The body with the stripped parts left out (which: 'body'), or only those parts (which: 'skin'). Shares the body's own vertices.
+function partGeo(P, R, stripTop, stripLegs, which) {
+  const key = which + (stripTop ? 'T' : '') + (stripLegs ? 'L' : ''); if (R.geo.has(key)) return R.geo.get(key);
+  const src = P.body0, idx = src.index, out = [];
+  for (let t = 0; t < idx.count; t += 3) {
+    const a = idx.getX(t), b = idx.getX(t + 1), c = idx.getX(t + 2), m = i => (stripTop && R.top[i]) || (stripLegs && R.legs[i]);       // (both off: one area, so nothing is left where they meet)
+    if (!!(m(a) && m(b) && m(c)) === (which === 'skin')) out.push(a, b, c);
+  }
+  const g = new THREE.BufferGeometry(); for (const k in src.attributes) g.setAttribute(k, src.attributes[k]); g.setIndex(out); g.boundingSphere = src.boundingSphere; g.boundingBox = src.boundingBox;
+  R.geo.set(key, g); return g;
+}
+// Skin: the average of the skin-coloured pixels of the character's face texture.
+function skinMat(P) {
+  if (SKIN.has(P.file)) return SKIN.get(P.file);
+  const head = P.meshes.map(o => o.material).find(m => m && m.name === 'head'), img = head && head.map && head.map.image; let col = new THREE.Color(0xc4906f);
+  try {
+    if (img && typeof document !== 'undefined') {
+      const c = document.createElement('canvas'); c.width = c.height = 64; const g = c.getContext('2d'); g.drawImage(img, 0, 0, 64, 64); const d = g.getImageData(0, 0, 64, 64).data;
+      let r = 0, gg = 0, b = 0, n = 0; for (let i = 0; i < d.length; i += 4) { const R = d[i], G = d[i + 1], B = d[i + 2]; if (R > 80 && G > 40 && B > 25 && R > G && G > B && R - B > 25 && R - G < 90) { r += R; gg += G; b += B; n++; } }
+      if (n > 40) col = new THREE.Color().setRGB(r / n / 255, gg / n / 255, b / n / 255, THREE.SRGBColorSpace);
+    }
+  } catch (e) { /* (a texture that cannot be read: the default) */ }
+  const m = new THREE.MeshStandardMaterial({ color: col, roughness: 0.62, metalness: 0, envMapIntensity: 0.5 }); m.name = 'skin';
+  SKIN.set(P.file, m); return m;
+}
+// Can this character's own trousers (or skirt) come off?
+export function canStripLegs(P) { return !!(P && bodyOf(P) && P.file) && !regions(P).skirt; }
+
+// Put on a person what is worn: wear = { slot: item id }; for 'top' and 'legs', null (or nothing) is what they came in, 'bare' is that taken off with
+// nothing chosen, and a garment is that garment (their own taken off under it). Anything else they had on comes off.
 export function dress(P, wear = {}) {
   if (!P || !P.fit) return;
   for (const o of P.worn || []) { o.parent && o.parent.remove(o); if (!o.userData.sharedGeo) o.traverse(c => c.geometry && c.geometry.dispose()); }
   P.worn = [];
+  const body = bodyOf(P);
+  if (body && P.file) {
+    if (!P.body0) P.body0 = body.geometry;
+    const R = regions(P), stripTop = wear.top != null, stripLegs = wear.legs != null && !R.skirt;
+    if (stripTop || stripLegs) {
+      body.geometry = partGeo(P, R, stripTop, stripLegs, 'body');
+      const sk = new THREE.SkinnedMesh(partGeo(P, R, stripTop, stripLegs, 'skin'), skinMat(P)); sk.bind(body.skeleton, body.bindMatrix); sk.frustumCulled = false; sk.castShadow = sk.receiveShadow = true;
+      sk.position.copy(body.position); sk.quaternion.copy(body.quaternion); sk.scale.copy(body.scale); sk.name = 'skin'; sk.userData.sharedGeo = true; sk.layers.enable(1); body.parent.add(sk); P.worn.push(sk);
+    } else body.geometry = P.body0;
+    wear = Object.assign({}, wear, { top: wear.top === 'bare' ? 'vest' : wear.top, legs: wear.legs === 'bare' ? (R.skirt ? null : 'boxers') : wear.legs });
+  }
   for (const slot in wear) {
     const id = wear[slot]; if (!id) continue;
     if ((slot === 'top' || slot === 'legs') && GARMENTS[id] && GARMENTS[id].part === slot) { const m = garmentMesh(P, id); if (m) P.worn.push(m); continue; }
