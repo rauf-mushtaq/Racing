@@ -47,7 +47,7 @@ try {
   await P.keyboard.down('KeyS'); await step(P, 300); await P.keyboard.up('KeyS');
 
   console.log('pulled over in it');
-  const pl = await P.evaluate(() => { const g = window.__game; g.car.vx = g.car.vy = 0; g.game.noWanted = 0; g.crime(0.5, 'car'); return { stopOn: !!g.game.stopOn, stolen: g.stolen() }; });
+  const pl = await P.evaluate(() => { const g = window.__game; g.car.vx = g.car.vz = 0; g.car.speed = 0; g.game.noWanted = 0; g.crime(0.5, 'car'); return { stopOn: !!g.game.stopOn, stolen: g.stolen() }; });
   let r = await until(P, "g.stop.state === 'talk' && !!g.stop.verdict", 100);
   const v = await P.evaluate(() => { const g = window.__game, V = g.stop.verdict; return V ? { arrest: V.arrest, list: V.list.map(c => c.kind), line: g.stop.line } : null; });
   check('pulled over in a stolen car, the officer checks the plate: it is an arrest for taking it', pl.stopOn && pl.stolen && r.ok && v && v.arrest && v.list.includes('theft'), JSON.stringify({ pl, r, v }));

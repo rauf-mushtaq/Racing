@@ -135,7 +135,8 @@ export class TrafficStop {
       }
       case 'park': {
         G.x = T.x - Math.sin(T.h) * 8.5; G.z = T.z - Math.cos(T.h) * 8.5; G.v = 0; G.park = true; this.say('THE OFFICER IS PULLING IN BEHIND YOU'); this.meter(0);
-        if (sp > 3 || Math.hypot(T.x - this.spot.x, T.z - this.spot.z) > 8) { this.escalate('flee'); return; }
+        if (P.bumpedT > 0) { P.bumpedT -= dt; this.spot = { x: T.x, z: T.z }; }                   // (knocked by the patrol car itself as it pulled in: where you are now is where you stopped)
+        else if (sp > 3 || Math.hypot(T.x - this.spot.x, T.z - this.spot.z) > 8) { this.escalate('flee'); return; }
         const near = dist < 24; this.stuckT = c.speed < 0.6 ? (this.stuckT || 0) + dt : 0;
         if (near && ((c.speed < 0.6 && Math.hypot(G.x - c.x, G.z - c.z) < 4) || this.t > 7)) this.getOut();
         else if (!near && dist < 70 && this.stuckT > 4) this.getOut();                                // (held up further back by the traffic: the officer walks up from there)

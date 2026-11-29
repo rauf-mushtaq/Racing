@@ -97,7 +97,7 @@ export function initMenus(C) {
     showPanel(`${owned.length > 1 ? '<h2>YOUR CARS</h2>' + cars : ''}<h2>${M ? M.make + ' ' + M.model : 'VENTO SV'}</h2>${about}
       <div class="spec"><div><b>${S.mass.toLocaleString('en')} kg</b>weight</div><div><b>${S.Tmax} Nm</b>peak torque</div><div><b>${M ? M.drive : 'AWD'}</b>drive</div><div><b>${S.redline.toLocaleString('en')} rpm</b>red line</div></div>
       <div class="swatches">${sw}</div>
-      <h2 style="margin-top:20px">YOUR CHARACTER</h2><p class="hint">Who you play when you are on foot. Press F beside the car to get in or out.</p>
+      <h2 style="margin-top:20px">YOUR CHARACTER</h2><p class="hint">Who you play: fourteen people. What you buy to wear (caps, glasses, jewellery) goes on whoever you choose. Press F beside the car to get in or out.</p>
       <div class="swatches">${Object.entries(PEOPLE).map(([k, o]) => `<button class="sw ${personKey(settings.outfit) === k ? 'on' : ''}" data-o="${k}"><i style="background:linear-gradient(180deg,#${o.sw[0].toString(16).padStart(6, '0')} 0 55%,#${o.sw[1].toString(16).padStart(6, '0')} 55% 100%)"></i>${o.name}</button>`).join('')}</div>`);
     panel.querySelectorAll('[data-car]').forEach(b => b.addEventListener('click', () => { const k = b.dataset.car; C.chooseCar(k, k === STARTER ? null : settings.garage[k].paint); garagePanel(); }));
     panel.querySelectorAll('[data-mp]').forEach(b => b.addEventListener('click', () => {
