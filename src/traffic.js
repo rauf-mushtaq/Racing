@@ -218,8 +218,25 @@ export class Traffic {
     const cum = [0]; for (let q = 1; q < pts.length; q++) cum.push(cum[q - 1] + Math.hypot(pts[q].x - pts[q - 1].x, pts[q].z - pts[q - 1].z));
     Object.assign(c, { net: true, hwy: false, ave: false, axis: null, round: false, pts, cum, total: cum[cum.length - 1], straightLen: cum[cum.length - 1], turning: false, blvd: e.hw > 8, netE: e, netDir: dir });
   }
+  // ---- Patrol cars ---------------------------------------------------------------------------------------------------------------------------
+  // Now and then a car in the traffic is a police cruiser on its rounds (no lights, no siren), a few at a time round the player (patrolMax: main.js sets
+  // it, and none while the police are already after you). Whoever does something in front of one is seen (main.js: crime): that car turns its lights on
+  // and comes after them from where it is (police.js takes it over; release() puts a new car in the traffic in its place).
+  patrolCount(skip) { let n = 0; for (const o of this.cars) if (o.patrol && o !== skip) n++; return n; }
+  setPatrol(c, on) {
+    if (on && this.policeModels) { const md = this.policeModels[0]; c.patrol = true; c.police = 0; c.type = c.type >= 3 ? 0 : c.type; c.len = md.len; c.mass = md.mass || 1750; c.rad = md.rad; }
+    else if (c.patrol) { c.patrol = false; delete c.police; c.len = this.models[c.type].len; c.mass = this.models[c.type].mass; c.rad = this.models[c.type].rad; }
+  }
+  // The patrol cars within r of (x, z), nearest first.
+  patrolsNear(x, z, r) { return this.cars.filter(c => c.patrol && c.mode === 'drive' && (c.x - x) ** 2 + (c.z - z) ** 2 < r * r).sort((a, b) => ((a.x - x) ** 2 + (a.z - z) ** 2) - ((b.x - x) ** 2 + (b.z - z) ** 2)); }
+  release(c, player) { this.setPatrol(c, false); this.spawn(c, player, 180, 460); }
   spawn(c, player, minD, maxD, initial = false) {
     c.lift = 0; c.vy = 0; c.airRoll = 0; c.rollRate = 0;                                              // (a wreck thrown into the air comes back down as a new car)
+    {
+      const prnd = this.prnd || (this.prnd = mulberry32(4711)), np = this.patrolCount(c), town = Math.abs(player.x) < EDGE + 150 && Math.abs(player.z) < EDGE + 150;   // (its own random numbers: the traffic's are left as they were)
+      if (c.patrol && (np >= (this.patrolMax ?? 0) || !town)) this.setPatrol(c, false);
+      else if (!c.patrol && town && np < (this.patrolMax ?? 0) && c.type < 3 && prnd() < 0.18) this.setPatrol(c, true);
+    }
     if (NET.on && Math.abs(player.x) < EDGE + 150 && Math.abs(player.z) < EDGE + 150) { if (c.hwy) { c.hwy = false; c.type = this.pickType(); c.len = this.models[c.type].len; c.mass = this.models[c.type].mass; c.rad = this.models[c.type].rad; } c.hp = c.maxHp = this.hpOf(c); c.burn = 0; return this.spawnNet(c, player, minD, maxD, initial); }
     if (Math.abs(player.x) > EDGE + 150 || Math.abs(player.z) > EDGE + 150) return this.spawnHwy(c, player, minD, maxD, initial);
     c.ave = false;
@@ -373,6 +390,7 @@ export class Traffic {
 
   render(player, frustum) {
     for (const m of this.meshes) { m.list.length = 0; }
+    if (this.policeSets) for (const m of this.policeSets) m.list.length = 0;
     // Only cars near enough and on screen (the reflection probe sees the close ones anyway).
     const near = (c, r) => {
       const d2 = (c.x - player.x) ** 2 + (c.z - player.z) ** 2;
@@ -380,14 +398,13 @@ export class Traffic {
       if (!frustum || d2 < 30 * 30) return true;
       this.sphere.center.set(c.x, (c.y ?? 0) + 1, c.z); return frustum.intersectsSphere(this.sphere);
     };
-    for (const c of this.cars) if (near(c, 450)) this.meshes[c.type].list.push(c);
+    for (const c of this.cars) if (near(c, 450)) (c.police !== undefined && this.policeSets ? this.policeSets[c.police] : this.meshes[c.type]).list.push(c);
     if (this.beams) for (const c of this.cars) {                                   // headlights (at dusk and at night)
       if (c.mode === 'wreck' || (c.x - player.x) ** 2 + (c.z - player.z) ** 2 > 170 * 170) continue;
       if (frustum) { this.sphere.center.set(c.x, (c.y ?? 0) + 1, c.z); this.sphere.radius = 16; const ok = frustum.intersectsSphere(this.sphere); this.sphere.radius = 3.5; if (!ok) continue; }
       const f = c.len * 0.5 + 0.2; this.beams.add(c.x + Math.sin(c.h) * f, (c.y ?? 0) + 0.05, c.z + Math.cos(c.h) * f, c.h, 15, 5.5);
     }
     // Parked cars never move; they live in the city regions and use the same meshes.
-    if (this.policeSets) for (const m of this.policeSets) m.list.length = 0;
     for (const p of this.city.parkedList()) { if (!near(p, 200)) continue; this.colorOf(p); if (p.police !== undefined && this.policeSets) this.policeSets[p.police].list.push(p); else this.meshes[p.type].list.push(p); }
     const { m4, q, v, one, up } = this;
     let nb = 0;

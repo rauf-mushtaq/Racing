@@ -134,9 +134,39 @@ export function placeGun(walker, m, W, draw = 1) {
   const o = W.out, rig = walker.rig;
   _w.copy(o.palm); rig.torso.localToWorld(_w); rig.torso.getWorldQuaternion(_q); _q.multiply(o.q);
   if (walker.person) { walker.person.worldPos('Bip01_R_Hand', _v); walker.person.worldPos('Bip01_R_Finger2', _aim); _v.lerp(_aim, 0.5); _w.lerp(_v, 0.85); }
-  m.position.copy(_w); m.quaternion.copy(_q); m.scale.setScalar(lerp(0.6, 1, clamp((draw - 0.35) / 0.65, 0, 1)));
+  // Just taken hold of in the holster: it comes out of where it was worn (a moment's blend from there to the hand).
+  const fromWorn = W.holster && walker.person ? 1 - clamp((draw - HELD) / 0.12, 0, 1) : 0;
+  if (fromWorn > 0.001) { wornAt(walker, W.holster, _wv, _wq); _w.lerp(_wv, fromWorn); _q.slerp(_wq, fromWorn); }
+  m.position.copy(_w); m.quaternion.copy(_q); m.scale.setScalar(W.holster ? 1 : lerp(0.6, 1, clamp((draw - 0.35) / 0.65, 0, 1)));
   m.updateMatrixWorld(true);
   reloadProps(walker, m, W);
+}
+
+// Where a gun is worn: in a holster on the right hip (muzzle down, along the thigh), or slung across the back (muzzle up over the left shoulder).
+// Worked out from the real body's bones, so it moves with the hips and the back as the character walks and runs.
+export const HOLD_AT = { pistol: 'hip', knife: 'hip', smg: 'back', shotgun: 'back', launcher: 'back' };
+const HELD = 0.33, _wv = new THREE.Vector3(), _wq = new THREE.Quaternion(), _a = new THREE.Vector3(), _b = new THREE.Vector3(), _c = new THREE.Vector3(), _wm = new THREE.Matrix4();
+function wornAt(walker, at, pos, q) {
+  const P = walker.person, h = walker.h, fx = Math.sin(h), fz = Math.cos(h);
+  if (at === 'back') {
+    P.worldPos('Bip01_Spine2', _a); P.worldPos('Bip01_Neck', _b);
+    _c.subVectors(_b, _a).normalize();                                                       // (up the back)
+    pos.copy(_a).addScaledVector(_c, 0.02); pos.x -= fx * 0.19; pos.z -= fz * 0.19;
+    // Muzzle up and across to the left shoulder; the side of the gun flat against the back.
+    _b.set(-fx, 0, -fz); _a.copy(_c).multiplyScalar(0.85).addScaledVector(_c.set(Math.cos(h), 0, -Math.sin(h)), 0.5).normalize();
+    _c.crossVectors(_b, _a).normalize(); _b.crossVectors(_a, _c);
+    _wm.makeBasis(_c, _b, _a); q.setFromRotationMatrix(_wm); return;
+  }
+  P.worldPos('Bip01_R_Thigh', _a); P.worldPos('Bip01_L_Thigh', _b); P.worldPos('Bip01_R_Calf', _c);
+  const sx = _a.x - _b.x, sz = _a.z - _b.z, sl = Math.hypot(sx, sz) || 1;                    // (out to the right of the hips)
+  _c.sub(_a).normalize();                                                                 // (down the thigh)
+  pos.copy(_a).addScaledVector(_c, 0.17); pos.x += sx / sl * 0.085; pos.z += sz / sl * 0.085;
+  // Muzzle down along the thigh, the grip sticking up and back out of the holster (so the gun's top faces forward).
+  _b.set(fx, 0, fz); _b.addScaledVector(_c, -_b.dot(_c)).normalize(); const zA = _c.clone(), xA = new THREE.Vector3().crossVectors(_b, zA).normalize();
+  _wm.makeBasis(xA, _b, zA); q.setFromRotationMatrix(_wm);
+}
+export function wearGun(walker, m, at) {
+  wornAt(walker, at, _wv, _wq); m.position.copy(_wv); m.quaternion.copy(_wq); m.scale.setScalar(1); m.updateMatrixWorld(true);
 }
 
 // ---- What a reload handles: a magazine, a shell, a rocket ------------------------------------------------------------------------
@@ -323,10 +353,10 @@ export class Arsenal {
     if (i === this.cur && this.swapT <= 0) i = -1;
     if (i === this.cur && this.swapT <= 0) return;
     if (i >= 0) this.last = i;
-    this.pending = i; this.swapT = 0.28;
+    this.pending = i; this.swapT = this.cur < 0 && this.draw === 0 ? 0.04 : 0.28;          // (empty-handed: the hand goes straight for the holster)
   }
   cycle(d) { const from = this.swapT > 0 ? this.pending : this.cur; let i = from + d; if (i >= ORDER.length) i = -1; if (i < -1) i = ORDER.length - 1; this.select2(i); }
-  select2(i) { if (i >= 0) this.last = i; this.pending = i; this.swapT = 0.28; }
+  select2(i) { if (i >= 0) this.last = i; this.pending = i; this.swapT = this.cur < 0 && this.draw === 0 ? 0.04 : 0.28; }
   holster() { if (this.cur >= 0) { this.pending = -1; this.swapT = 0.2; } this.aimToggle = false; this.reloadT = 0; }
   toggleAim() { if (this.cur >= 0) this.aimToggle = !this.aimToggle; }
   reload() {
@@ -403,10 +433,12 @@ export class Arsenal {
   update(dt, a, walker, camera, active) {
     const { audio, hud, police } = this.env, W = this.W;
     // Swapping: put the gun away, then bring the new one out.
-    if (this.swapT > 0) { this.swapT -= dt; if (this.swapT <= 0) { this.cur = this.pending; this.pending = -1; this.reloadT = 0; this.aimToggle = this.aimToggle && this.cur >= 0; if (this.cur >= 0) { this.swapT = 0; audio.beep(1400, 0.02, 0.12); } } }
-    const drawn = this.cur >= 0 && this.swapT <= 0 && active && walker.down < 0.3;
-    this.draw = lerp(this.draw, drawn ? 1 : 0, 1 - Math.exp(-dt * (drawn ? 9 : 14)));
-    if (!drawn && this.draw < 0.02) this.draw = 0;
+    if (this.swapT > 0) { this.swapT -= dt; if (this.swapT <= 0 && this.draw > 0 && this.cur >= 0) this.swapT = 1e-3; /* (the one in hand goes back in its holster first) */ if (this.swapT <= 0) { this.cur = this.pending; this.pending = -1; this.reloadT = 0; this.aimToggle = this.aimToggle && this.cur >= 0; if (this.cur >= 0) { this.swapT = 0; audio.beep(1400, 0.02, 0.12); } } }
+    const drawn = this.cur >= 0 && this.swapT <= 0 && active && walker.down < 0.3 && !walker.out;      // (not while climbing out of a car)
+    // Drawn from its holster at the hip (a pistol, the knife) or off the back (the long guns), at an even pace: person.js works out the arms for each moment.
+    const long = this.cur >= 0 && HOLD_AT[ORDER[this.cur]] === 'back';
+    this.draw = clamp(this.draw + (drawn ? dt : -dt) / (drawn ? (long ? 0.62 : 0.48) : (long ? 0.5 : 0.4)), 0, 1);
+    if (this.cur >= 0) this.slung = ORDER[this.cur];
     const kk0 = this.key, isMelee = !!(kk0 && WEAPONS[kk0].melee);
     const wantAim = (a.aim || this.aimToggle) && drawn && !a.sprint && !isMelee;
     this.aimK += ((wantAim ? 1 : 0) - this.aimK) * Math.min(1, dt * 11);
@@ -424,7 +456,7 @@ export class Arsenal {
     const hd = Math.hypot(dx, dz);
     walker.arms = this.draw > 0.01 ? W : null;
     W.draw = this.draw; W.aimK = this.aimK; W.recoil = this.recoil; W.reload = this.reloadT > 0 ? 1 - this.reloadT / this.reloadTotal : 0;
-    const k = this.key; if (k) { W.cfg = WEAPONS[k].cfg; W.kind = k; }
+    const k = this.key; if (k) { W.cfg = WEAPONS[k].cfg; W.kind = k; W.holster = HOLD_AT[k]; }
     const yaw = hd > 0.5 ? Math.atan2(dx, dz) : walker.h;
     W.pitch = clamp(Math.atan2(dy, Math.max(hd, 2)), -0.85, 0.85); W.twist = wrapAngle(yaw - walker.h);
     walker.faceYaw = !isMelee && (this.aimK > 0.5 || this.lastFire < 1.6) && this.draw > 0.5 ? yaw : null;
@@ -445,12 +477,15 @@ export class Arsenal {
     this.updateProjectiles(dt, walker);
     // The weapon's model follows the hand.
     const mesh = k ? this.models[k] : null;
-    for (const m of ORDER) this.models[m].visible = m === k && this.draw > 0.35;
-    this.holder.visible = this.draw > 0.35;
+    // In the hand once it is out of the holster; before that (and once put away) in the holster or across the back, where you can see it.
+    const inHand = !!k && this.draw > HELD, worn = this.slung && active && walker.active && walker.person && !walker.ragdoll && !walker.interior && !inHand ? this.slung : null;
+    for (const m of ORDER) this.models[m].visible = (m === k && inHand) || m === worn;
+    this.holder.visible = inHand || !!worn;
+    if (worn) wearGun(walker, this.models[worn], HOLD_AT[worn]);
   }
   // Called by the walker once the pose is final (see walker.pose): the gun is put in the hand.
   place(walker) {
-    const k = this.key; if (!k || this.draw < 0.35) return;
+    const k = this.key; if (!k || this.draw <= HELD) return;
     placeGun(walker, this.models[k], this.W, this.draw);
   }
 

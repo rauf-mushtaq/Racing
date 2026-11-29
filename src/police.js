@@ -151,13 +151,21 @@ export class PoliceChase {
   start(p, traffic, opts = {}) {
     this.reset(); if (this.officers) this.officers.clear(); if (this.heli) this.heli.reset(); this.active = true; this.lastSeenX = p.x; this.lastSeenZ = p.z; this.fx.clear();
     this.target = p; if (opts.hide) this.hiddenNeeded = opts.hide;
-    if (opts.stop) { this.mode = 'stop'; this.heat = this.minHeat = 1; this.lastStars = this.maxStars = 1; return this.patrolCar(p); }
+    if (opts.stop) { this.mode = 'stop'; this.heat = this.minHeat = 1; this.lastStars = this.maxStars = 1; return this.patrolCar(p, opts.from); }
     this.heat = opts.heat ?? 2.0; this.minHeat = Math.floor(this.heat); this.lastStars = this.maxStars = this.stars;
-    for (let i = 0; i < (opts.near ?? 5); i++) this.spawnCop(p, 0, 'near');
+    const join = opts.join || []; for (const t of join) this.fromPatrol(t, p);                     // (patrol cars in the traffic that were near: they come first)
+    for (let i = join.length; i < (opts.near ?? 5); i++) this.spawnCop(p, 0, 'near');
     this.messages.push('THE POLICE ARE ON YOU');
   }
   // The car sent to pull someone over: an ordinary cruiser, driven briskly but not as a pursuit (it is answering a call).
-  patrolCar(p) { const c = this.spawnCop(p, 0, false); c.follow = true; c.vmax = 30; this.stopCar = c; return c; }
+  // (t: a patrol car in the traffic that saw it: it turns its lights on where it is.)
+  patrolCar(p, t) { const c = t ? this.fromPatrol(t, p) : this.spawnCop(p, 0, false); c.follow = true; c.vmax = 30; this.stopCar = c; return c; }
+  // A patrol car from the street traffic (traffic.js) becomes one of the police's cars, where it is, going the way it was going.
+  fromPatrol(t, p) {
+    const c = this.spawnCop(p, 0, false);
+    c.x = t.x; c.z = t.z; c.y = t.y ?? groundAt(t.x, t.z).y; c.h = t.h; c.speed = Math.max(0, t.speed || 0); c.vx = c.vz = 0; c.patrolled = true;
+    return c;
+  }
   // A stop gone wrong. Something serious (you hit the officer, rammed the car, fired a gun): the patrol car calls it in and the whole force comes. You
   // only drove off, ran or hid (solo): that one car comes after you, and nobody else unless you make it worse. hide: as in start().
   escalate(p, heat = 1.3, near = 3, solo = false, hide = 0) {

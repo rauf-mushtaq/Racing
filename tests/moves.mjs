@@ -130,10 +130,10 @@ try {
   check('a gunshot nearby: a real pedestrian ducks with his arms over his head, then runs', cw.none || (cw.first === 'cower' && cw.duck && cw.state !== 'cower'), JSON.stringify(cw));
   const kicks = await P.evaluate(() => {
     const g = window.__game, m = g.melee, w = g.walker, seq = []; w.place(w.x, w.z, w.h); m.cool = 0; m.queued = null; m.comboT = 0; m.move = null;
-    for (let i = 0; i < 3; i++) { m.kick(); seq.push(m.kind); for (let k = 0; k < 90 && m.busy; k++) g.tick(1 / 60); for (let k = 0; k < 4; k++) g.tick(1 / 60); m.cool = 0; }
+    for (let i = 0; i < 5; i++) { m.kick(); seq.push(m.kind); for (let k = 0; k < 90 && m.busy; k++) g.tick(1 / 60); for (let k = 0; k < 4; k++) g.tick(1 / 60); m.cool = 0; }
     return seq;
   });
-  check('kicks go a street kick, a roundhouse, a side kick', kicks.join() === 'kick,roundhouse,sidekick', kicks.join());
+  check('kicks go a street kick, a roundhouse, a side kick, a front kick, the other foot', kicks.join() === 'kick,roundhouse,sidekick,frontkick,kick_l', kicks.join());
   check('no script errors', logs.length === 0, logs.slice(0, 3).join(' | '));
 } catch (e) { console.error(e); const { check: c } = await import('./lib.mjs'); c('test ran to the end', false, String(e && e.message)); }
 await finish();

@@ -71,7 +71,7 @@ try {
     return seq;
   });
   const real = await P.evaluate(() => { const w = window.__game.walker; return !!(w.body && w.body.ready('hook')); });
-  check(real ? 'punches go jab, cross, hook (the recorded moves)' : 'punches alternate jab, cross, jab', combo.join() === (real ? 'jab,cross,hook' : 'jab,cross,jab'), combo.join());
+  check(real ? 'punches go jab, cross, a right to the body (the recorded moves; then a hook and a haymaker)' : 'punches alternate jab, cross, jab', combo.join() === (real ? 'jab,cross,body' : 'jab,cross,jab'), combo.join());
   // A press near the end of a blow is kept and thrown next.
   const queued = await P.evaluate(() => { const g = window.__game, m = g.melee; m.cool = 0; m.next.fist = 'jab'; m.attack('fist'); for (let i = 0; i < 12; i++) g.tick(1 / 60); const q = m.attack('fist'); const had = m.queued; for (let i = 0; i < 60; i++) g.tick(1 / 60); return { q, had, swung: m.swung }; });
   check('a press in the last half of a blow is queued and thrown next', queued.had === 'fist' && !queued.q, JSON.stringify(queued));
