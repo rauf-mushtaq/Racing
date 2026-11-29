@@ -31,22 +31,23 @@ const BUILD = {
     const btn = mesh(new THREE.SphereGeometry(0.007, 8, 6), colour); btn.position.y = r * 0.82; g.add(btn);
     g.position.y = -r * 0.36; return g;
   },
-  beanie(F) { const r = F.headR + 0.014, g = new THREE.Group(), b = mesh(new THREE.SphereGeometry(r, 28, 14, 0, Math.PI * 2, 0, Math.PI * 0.55).scale(1, 1.05, 1.05), 'wool'); g.add(b); const cuff = mesh(new THREE.CylinderGeometry(r * 1.02, r * 1.03, 0.04, 28, 1, true).scale(1, 1, 1.05), 'wool'); cuff.position.y = -r * 0.12; g.add(cuff); g.position.y = -r * 0.42; return g; },
+  beanie(F) { const r = F.headR - 0.001, g = new THREE.Group(), b = mesh(new THREE.SphereGeometry(r, 28, 14, 0, Math.PI * 2, 0, Math.PI * 0.5).scale(1, 0.84, 1.08), 'wool'); g.add(b); const cuff = mesh(new THREE.CylinderGeometry(r * 1.01, r * 1.02, 0.035, 28, 1, true).scale(1, 1, 1.06), 'wool'); cuff.position.y = -0.0175; g.add(cuff); g.position.y = -r * 0.62; return g; },
   fedora(F) {
     const r = F.headR + 0.012, g = new THREE.Group();
     const crown = mesh(new THREE.CylinderGeometry(r * 0.82, r, 0.11, 28).scale(1, 1, 1.12), 'felt'); crown.position.y = 0.04; g.add(crown);
     const dent = mesh(new THREE.SphereGeometry(r * 0.83, 20, 8, 0, Math.PI * 2, 0, 0.6).scale(1, 0.35, 1.12), 'felt'); dent.position.y = 0.09; g.add(dent);
     const brim = mesh(new THREE.CylinderGeometry(r * 1.75, r * 1.75, 0.006, 32).scale(1, 1, 1.12), 'felt'); brim.position.y = -0.012; g.add(brim);
     const band = mesh(new THREE.CylinderGeometry(r * 0.99, r * 1.0, 0.025, 28, 1, true).scale(1, 1, 1.12), 'band'); band.position.y = 0.0; g.add(band);
-    g.position.y = -0.02; return g;
+    g.position.y = -0.068; return g;                     // (the band at the forehead: the crown on the head, not above it)
   },
   glasses(F, frame, lens, round) {
     const g = new THREE.Group(), w = F.eyeW, lw = round ? 0.046 : 0.052, lh = round ? 0.038 : 0.036, t = 0.004;
     for (const s of [-1, 1]) {
       const L = mesh(new THREE.BoxGeometry(lw, lh, 0.003), lens); L.position.set(s * w / 2, 0, 0); g.add(L);
       for (const [dx, dy, sx, sy] of [[0, lh / 2, lw + t, t], [0, -lh / 2, lw + t, t], [lw / 2, 0, t, lh], [-lw / 2, 0, t, lh]]) { const b = mesh(new THREE.BoxGeometry(sx, sy, 0.005), frame); b.position.set(s * w / 2 + dx, dy, 0); g.add(b); }
-      const arm = mesh(new THREE.BoxGeometry(0.004, 0.005, F.toEar), frame); arm.position.set(s * (F.headR + 0.004), lh * 0.25, -F.toEar / 2); g.add(arm);
-      const hinge = mesh(new THREE.BoxGeometry(Math.max(0.004, F.headR + 0.004 - (w / 2 + lw / 2)), 0.005, 0.005), frame); hinge.position.set(s * ((F.headR + 0.004 + w / 2 + lw / 2) / 2), lh * 0.25, 0); g.add(hinge);
+      const ax = w / 2 + lw / 2 + 0.006;                                                   // (the arms run back from the outer corners of the frame, along the temples)
+      const arm = mesh(new THREE.BoxGeometry(0.004, 0.005, F.toEar), frame); arm.position.set(s * ax, lh * 0.25, -F.toEar / 2); arm.rotation.y = s * 0.12; g.add(arm);
+      const hinge = mesh(new THREE.BoxGeometry(0.008, 0.006, 0.006), frame); hinge.position.set(s * (ax - 0.002), lh * 0.25, 0); g.add(hinge);
     }
     const bridge = mesh(new THREE.BoxGeometry(Math.max(0.004, w - lw), 0.004, 0.004), frame); bridge.position.y = lh * 0.22; g.add(bridge);
     return g;
@@ -90,7 +91,7 @@ export function fitOf(P) {
   F.toEar = Math.max(0.07, eye.z - hc.z + 0.02);
   const place = (slot, bone, pos, quat = _q.identity()) => { const b = bones[bone]; if (!b) return; b.updateWorldMatrix(true, false); F.places[slot] = { bone, m: new THREE.Matrix4().copy(b.matrixWorld).invert().multiply(_m.compose(pos, quat, _s)) }; };
   place('head', 'Bip01_Head', new THREE.Vector3(hc.x, top - 0.015, hc.z - 0.006));
-  place('eyes', 'Bip01_Head', new THREE.Vector3(eye.x, eye.y + 0.002, eye.z + 0.024));
+  place('eyes', 'Bip01_Head', new THREE.Vector3(eye.x, eye.y - 0.019, eye.z + 0.02));          // (the lenses' middle a little below the eye bones: the bones sit at the top of the eyeball)
   place('ears', 'Bip01_Head', new THREE.Vector3(hc.x, eye.y - 0.035, eye.z - F.toEar + 0.01));
   const nk = at('Bip01_Neck'), sp = at('Bip01_Spine2'); if (nk) place('neck', 'Bip01_Neck', nk.clone().lerp(sp || nk, 0.12).add(_a.set(0, -0.025, 0.012)));
   const fa = at('Bip01_L_Forearm'), hd = at('Bip01_L_Hand'); if (fa && hd) { _b.subVectors(hd, fa).normalize(); place('wrist', 'Bip01_L_Forearm', fa.clone().lerp(hd, 0.86), new THREE.Quaternion().setFromUnitVectors(Y, _b)); }

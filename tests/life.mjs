@@ -1,0 +1,98 @@
+// A life of your own (src/life.js, src/wear.js, people.js): you start as an ordinary person (casual clothes, about $4,200 saved); fourteen people to
+// play as; the gym café's drinks (good ones build you up and speed training, bad ones set you back); things to wear from the jeweller and the clothing
+// store, on the character (and fitted to whoever you play); houses to buy (empty for you once bought, a place to rest); and what an arrest costs: legal
+// fees that grow with every arrest, a house sold when your money does not cover them.
+import { check, open, step, finish } from './lib.mjs';
+
+try {
+  const { page: P, logs } = await open();
+  await P.evaluate(() => { window.__noRender = true; });
+  const start = await P.evaluate(() => { const g = window.__game; return { cash: g.settings.cash, outfit: g.settings.outfit }; });
+  check('a new game: an ordinary person in casual clothes, with an average saver\'s money (not poor, not rich)', start.cash === 4200 && start.outfit === 'tee', JSON.stringify(start));
+  await P.click('button[data-m="free"]');
+  await P.waitForFunction(() => window.__game.game.state === 'free', null, { timeout: 120000 });
+  await step(P, 60);
+  await P.evaluate(() => { window.__freeze = true; const g = window.__game; g.brawl.clear(); g.brawl.enabled = false; });
+  await P.waitForFunction(() => window.__game.walker.person, null, { timeout: 90000 });
+
+  console.log('people to play as');
+  const ppl = await P.evaluate(async () => { const g = window.__game, { PEOPLE } = await import('./src/people.js'); return { n: Object.keys(PEOPLE).length, names: Object.values(PEOPLE).map(p => p.name) }; });
+  check('fourteen people to choose from (women and men)', ppl.n === 14 && ['Maya', 'Sofia', 'Jade', 'Nina', 'Marcus', 'Leon', 'Omar', 'Theo'].every(n => ppl.names.includes(n)), JSON.stringify(ppl));
+  await P.evaluate(() => { const g = window.__game; g.walker.setOutfit('maya'); });
+  await P.waitForFunction(() => window.__game.walker.person && window.__game.walker.person.key === 'maya', null, { timeout: 60000 });
+  check('and you can play as one of the new ones', true);
+
+  console.log('things to wear');
+  const wr = await P.evaluate(() => {
+    const g = window.__game, L = g.life, c0 = g.settings.cash, w = g.walker;
+    const a = L.buyWear('cap_red'), b = L.buyWear('shades'); g.tick(1 / 60); w.mesh.updateMatrixWorld(true);
+    const p = w.person, cap = p.worn.find(o => o.name === 'wear-cap_red'), sh = p.worn.find(o => o.name === 'wear-shades');
+    const V = g.camera.position.constructor, hp = p.worldPos('Bip01_Head', new V()), cp = cap.getWorldPosition(new V()), sp = sh.getWorldPosition(new V()), eye = p.worldPos('Bip01_LEye', new V());
+    return { a, b, spent: c0 - g.settings.cash, wear: g.settings.wear, n: p.worn.length, capUp: +(cp.y - hp.y).toFixed(3), capOff: +Math.hypot(cp.x - hp.x, cp.z - hp.z).toFixed(3), glassEye: +sp.distanceTo(eye).toFixed(3) };
+  });
+  check('a cap and sunglasses bought, and worn', wr.a && wr.b && wr.spent === 100 && wr.wear.head === 'cap_red' && wr.wear.eyes === 'shades' && wr.n === 2, JSON.stringify(wr));
+  check('the cap sits on top of the head, the glasses in front of the eyes', wr.capUp > 0.06 && wr.capUp < 0.25 && wr.capOff < 0.08 && wr.glassEye < 0.07, JSON.stringify(wr));
+  const off = await P.evaluate(() => { const g = window.__game, L = g.life, c0 = g.settings.cash; L.wear('cap_red'); L.wear('cap_red'); L.wear('shades'); return { head: g.settings.wear.head, eyes: g.settings.wear.eyes, n: g.walker.person.worn.length, spent: c0 - g.settings.cash }; });
+  check('what you own you can take off and put on again for nothing', off.head === 'cap_red' && !off.eyes && off.n === 1 && off.spent === 0, JSON.stringify(off));
+  const poor = await P.evaluate(() => { const g = window.__game, L = g.life, c0 = g.settings.cash; const ok = L.buyWear('watch_gold'); return { ok, cash: g.settings.cash, c0 }; });
+  check('a gold watch costs more than an ordinary person has', !poor.ok && poor.cash === poor.c0, JSON.stringify(poor));
+
+  console.log('drinks');
+  const dr = await P.evaluate(() => {
+    const g = window.__game, L = g.life, S = g.settings; S.gymTier = 1; S.gymStr = 100; S.gymSta = 100;
+    L.drink('protein'); const afterGood = { str: S.gymStr, k: +L.trainK.toFixed(2) };
+    const x0 = S.gymStr; g.gym.gain('str', 1); const gainGood = S.gymStr - x0;
+    L.buffs.length = 0; L.drink('beer'); const afterBad = { str: S.gymStr, sta: S.gymSta, k: +L.trainK.toFixed(2), sprint: +L.sprintK.toFixed(2) };
+    const x1 = S.gymStr; g.gym.gain('str', 1); const gainBad = S.gymStr - x1;
+    for (let i = 0; i < 60 * 5; i++) L.update(1); const later = +L.trainK.toFixed(2);
+    return { afterGood, gainGood: +gainGood.toFixed(2), afterBad, gainBad: +gainBad.toFixed(2), later };
+  });
+  check('a good drink (a protein shake): stronger, and training quicker', dr.afterGood.str > 100 && dr.afterGood.k > 1.3 && dr.gainGood > 1.3, JSON.stringify(dr));
+  check('a bad one (a beer): weaker, less stamina, training slower and a slower sprint', dr.afterBad.str < dr.afterGood.str && dr.afterBad.sta < 100 && dr.afterBad.k < 1 && dr.afterBad.sprint < 1 && dr.gainBad < 1, JSON.stringify(dr));
+  check('and it wears off', dr.later === 1, JSON.stringify(dr));
+
+  console.log('houses, and what an arrest costs');
+  const hs = await P.evaluate(() => {
+    const g = window.__game, L = g.life, S = g.settings, v = { kind: 'home', id: 'bldTEST', x: 1500, z: 1500, area: 160 };
+    S.cash = 1000; const tooPoor = L.buyHouse(v);
+    S.cash = 500000; const ok = L.buyHouse(v), price = S.homes[0] && S.homes[0].price, mine = L.ownsHouse(v);
+    S.record = { arrests: 1, fines: 0, days: 0 }; S.cash = 20000; const a1 = L.arrested();
+    S.record.arrests = 3; S.cash = 20000; const a3 = L.arrested();
+    S.record.arrests = 4; S.cash = 1000; const a4 = L.arrested();
+    return { tooPoor, ok, price, mine, a1, a3, a4, homes: S.homes.length, cash: S.cash };
+  });
+  check('a house is bought only with the money for it, and then it is yours', !hs.tooPoor && hs.ok && hs.mine && hs.price >= 95000, JSON.stringify(hs));
+  check('every arrest costs legal fees, more each time', hs.a1.fee > 0 && hs.a3.fee > hs.a1.fee && hs.a1.paid === hs.a1.fee, JSON.stringify(hs));
+  check('with not enough money for them, your house is sold to pay', hs.a4.sold.length === 1 && hs.homes === 0 && hs.cash > 0, JSON.stringify(hs));
+
+  console.log('in a house');
+  const hv = await P.evaluate(() => {
+    const g = window.__game, w = g.walker, S = g.settings; S.cash = 2e6; S.homes = [];
+    g.enterVenue({ kind: 'home', x: w.x, z: w.z, seed: 7, id: 'bldHOUSE', area: 150, visit: true }, true); for (let i = 0; i < 30; i++) g.tick(1 / 60); g.game.insideT = 5;
+    const R = g.interior.room; w.place(R.exit.x + 3, R.exit.z + 3, 0); g.tick(1 / 60);
+    const before = g.visit.people.length, p0 = g.visit.prompt; const r = g.visit.use(); g.tick(1 / 60);
+    const after = g.visit.people.length, p1 = g.visit.prompt; g.game.hp = 40; g.visit.use(); const hp = g.game.hp;
+    g.leaveVenue(true); return { before, p0, r, after, p1, hp, homes: S.homes.length };
+  });
+  check('in a house for sale: BUY THIS HOUSE; bought, the family moves out and you can rest there (back to full health)', /^BUY THIS HOUSE: \$/.test(hv.p0) && hv.r && hv.homes === 1 && hv.after === 0 && hv.p1 === 'REST' && hv.hp === 100, JSON.stringify(hv));
+
+  console.log('the shops');
+  const shops = await P.evaluate(() => {
+    const g = window.__game, w = g.walker, out = {};
+    for (const kind of ['clothes', 'jeweller']) {
+      g.enterVenue({ kind, x: w.x, z: w.z, seed: 11 }, true); for (let i = 0; i < 40; i++) g.tick(1 / 60); g.game.insideT = 5;
+      const H = g.heist, a = H.actors.find(x => /clerk|owner/.test(x.role)); w.place(a.x, a.z - 2.2, 0); for (let i = 0; i < 5; i++) g.tick(1 / 60);
+      const pr = H.prompt; H.use(); out[kind] = { pr, open: g.life.open, cur: g.life.cur }; g.life.close(); g.leaveVenue(true); for (let i = 0; i < 5; i++) g.tick(1 / 60);
+    }
+    g.enterVenue({ kind: 'gym', x: w.x, z: w.z, seed: 11 }, true); for (let i = 0; i < 40; i++) g.tick(1 / 60); g.game.insideT = 5;
+    const it = g.interior.room.items.find(i => i.type === 'cafe'); w.place(it.x, it.z - 1, 0); for (let i = 0; i < 5; i++) g.tick(1 / 60);
+    const gpr = g.gym.prompt; g.gym.use(); out.cafe = { pr: gpr, open: g.life.open, cur: g.life.cur, card: !!document.querySelector('#shopmenu:not(.hidden) .sm-row') }; g.life.close(); g.leaveVenue(true);
+    return out;
+  });
+  check('the clothing store: buy clothes at the counter', shops.clothes.pr === 'BUY CLOTHES' && shops.clothes.cur === 'clothes', JSON.stringify(shops));
+  check('the jeweller: buy jewellery at the counter', shops.jeweller.pr === 'BUY JEWELLERY' && shops.jeweller.cur === 'jewellery', JSON.stringify(shops));
+  check('the gym café: buy a drink (the shop card opens)', /CAFÉ/.test(shops.cafe.pr) && shops.cafe.cur === 'cafe' && shops.cafe.card, JSON.stringify(shops));
+
+  check('no script errors', logs.length === 0, logs.slice(0, 3).join(' | '));
+} catch (e) { console.error(e); const { check: c } = await import('./lib.mjs'); c('test ran to the end', false, String(e && e.message)); }
+await finish();

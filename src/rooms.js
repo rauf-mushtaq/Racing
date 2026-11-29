@@ -324,7 +324,13 @@ export const PLANS = {
     const rail = (x0, x1, z) => {
       for (const x of [x0, x1]) R.box('metal', x - 0.02, z - 0.02, x + 0.02, z + 0.02, 0, 1.6, steel);
       R.box('metal', x0, z - 0.012, x1, z + 0.012, 1.56, 1.585, steel);
-      for (let x = x0 + 0.12; x < x1 - 0.08; x += 0.09 + rnd() * 0.05) { const len = 0.65 + rnd() * 0.55; R.box('prop', x - 0.02, z - 0.24, x + 0.02, z + 0.24, 1.55 - len, 1.5, garment()); }
+      for (let x = x0 + 0.12; x < x1 - 0.08; x += 0.09 + rnd() * 0.05) {
+        // (a hook over the bar, the hanger's shoulders, then the garment: narrower at the shoulders, fuller below, a little thicker at the hem)
+        const len = 0.65 + rnd() * 0.55, c = garment(), t = 0.016 + rnd() * 0.012, w = 0.2 + rnd() * 0.05;
+        R.box('metal', x - 0.003, z - 0.004, x + 0.003, z + 0.004, 1.5, 1.6, steel); R.box('wood', x - 0.006, z - 0.2, x + 0.006, z + 0.2, 1.47, 1.5, oak);
+        R.box('prop', x - t, z - w * 0.85, x + t, z + w * 0.85, 1.38, 1.49, c); R.box('prop', x - t * 1.2, z - w, x + t * 1.2, z + w, 1.55 - len, 1.38, c);
+        R.box('prop', x - t * 1.35, z - w * 1.02, x + t * 1.35, z + w * 1.02, 1.55 - len, 1.55 - len + 0.05, c);
+      }
     };
     for (const z of [4.2, 6.6, 9.0]) { rail(-6.2, -2.2, z); rail(0.0, 4.0, z); }
     // The shelves along the left wall: folded jeans and jumpers in stacks.
