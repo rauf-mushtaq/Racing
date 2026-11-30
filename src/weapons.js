@@ -21,8 +21,15 @@ export const WEAPONS = {
   launcher: { name: 'ROCKET LAUNCHER', slot: 4, mag: 1, reserve: 9, rate: 0.7, dmg: 0, pellets: 0, spread: 0.0, kick: 1.0, reload: 2.6, range: 400, cfg: { launcher: true, rx: 0.14, ry: -0.05, rz: 0.26, lx: -0.02, ly: 0.0, lz: 0.2, kick: 0.12 }, hold: 0.7 },
   knife:    { name: 'KNIFE', slot: 5, mag: 1, reserve: 0, rate: 2.4, dmg: 26, pellets: 0, spread: 0, kick: 0, reload: 0, range: 1.5, melee: true, cfg: { one: true, rx: 0.02, ry: -0.06, rz: 0.4, lx: 0, ly: 0, lz: 0, kick: 0, lowY: 0.02, lowZ: 0.34 }, hold: 0.5 },
 };
-export const ORDER = ['pistol', 'smg', 'shotgun', 'launcher', 'knife'];
-const GRENADES = 4;
+// Three more, bought at a gun shop (life.js): a heavy revolver, an assault rifle, a sniper rifle with a scope (aiming zooms right in). like: whose reload
+// and sound they share. buy: not yours until bought.
+Object.assign(WEAPONS, {
+  revolver: { name: 'HEAVY REVOLVER', slot: 6, mag: 6, reserve: 36, rate: 1.9, dmg: 44, pellets: 1, spread: 0.004, kick: 1.0, reload: 1.9, range: 150, like: 'pistol', buy: true, cfg: { rx: 0.03, ry: -0.04, rz: 0.46, lx: -0.035, ly: -0.015, lz: 0.0, kick: 0.11 }, hold: 0.55 },
+  rifle:    { name: 'ASSAULT RIFLE',  slot: 7, mag: 30, reserve: 180, rate: 9.5, dmg: 13, pellets: 1, spread: 0.011, kick: 0.35, reload: 2.1, range: 220, like: 'smg', buy: true, cfg: { rx: 0.09, ry: -0.06, rz: 0.27, lx: 0.0, ly: 0.02, lz: 0.22, kick: 0.04 }, hold: 0.6 },
+  sniper:   { name: 'SNIPER RIFLE',   short: 'SNIPER', slot: 8, mag: 5, reserve: 30, rate: 0.75, dmg: 120, pellets: 1, spread: 0.0006, kick: 1.0, reload: 2.8, range: 600, like: 'smg', buy: true, scope: true, cfg: { rx: 0.09, ry: -0.08, rz: 0.24, lx: 0.0, ly: 0.015, lz: 0.26, kick: 0.1 }, hold: 0.6 },
+});
+export const ORDER = ['pistol', 'smg', 'shotgun', 'launcher', 'knife', 'revolver', 'rifle', 'sniper'];
+const GRENADES = 4, GRENADES_MAX = 16;          // (the boot refills to 4; bought ones go on top, up to 16)
 
 const steel = new THREE.MeshStandardMaterial({ color: 0x35383f, roughness: 0.36, metalness: 0.92, envMapIntensity: 1.0 });
 const poly = new THREE.MeshStandardMaterial({ color: 0x151517, roughness: 0.62, metalness: 0.1, envMapIntensity: 0.7 });
@@ -108,6 +115,48 @@ function makeLauncher() {
   k.box(0.13, 0.13, 0.035, poly, 0, 0.1, -0.5, 0, 0, 0, 0.02);                       // shoulder pad
   const g = k.build('launcher'); g.userData.muzzle = new THREE.Vector3(0, 0.1, 0.82); return g;
 }
+function makeRevolver() {
+  const k = new Kit();
+  k.box(0.032, 0.03, 0.09, steel, 0, 0.03, 0.02, 0, 0, 0, 0.005);                    // frame
+  k.cyl(0.021, 0.021, 0.045, chrome, 0, 0.034, 0.03, 18);                             // cylinder
+  for (let i = 0; i < 6; i++) { const a = i / 6 * Math.PI * 2; k.cyl(0.0045, 0.0045, 0.047, dark, Math.cos(a) * 0.012, 0.034 + Math.sin(a) * 0.012, 0.03, 8); }
+  k.cyl(0.0085, 0.0085, 0.16, chrome, 0, 0.046, 0.145, 14);                           // barrel
+  k.box(0.012, 0.012, 0.15, steel, 0, 0.058, 0.14, 0, 0, 0, 0.003);                   // the rib over it
+  k.box(0.03, 0.1, 0.046, wood, 0, -0.04, -0.035, 0.32, 0, 0, 0.01);                  // grip
+  k.box(0.004, 0.035, 0.004, steel, 0, 0.0, 0.035).box(0.026, 0.004, 0.05, steel, 0, -0.012, 0.045);
+  k.box(0.008, 0.016, 0.012, steel, 0, 0.055, -0.03);                                 // hammer
+  const g = k.build('revolver'); g.userData.muzzle = new THREE.Vector3(0, 0.046, 0.23); return g;
+}
+function makeRifle() {
+  const k = new Kit();
+  k.box(0.044, 0.07, 0.34, olive, 0, 0.04, 0.05, 0, 0, 0, 0.006);                     // receiver
+  k.box(0.024, 0.012, 0.32, steel, 0, 0.082, 0.07);                                   // top rail
+  k.box(0.044, 0.052, 0.26, poly, 0, 0.042, 0.33, 0, 0, 0, 0.008);                     // handguard
+  for (let i = 0; i < 7; i++) k.box(0.052, 0.008, 0.012, dark, 0, 0.045, 0.22 + i * 0.033, 0, 0, 0, 0.002);
+  k.cyl(0.011, 0.011, 0.2, dark, 0, 0.044, 0.56); k.cyl(0.016, 0.016, 0.06, dark, 0, 0.044, 0.68);       // barrel, flash hider
+  k.box(0.026, 0.19, 0.04, poly, 0, -0.075, 0.12, 0.28);                              // curved magazine
+  k.box(0.036, 0.1, 0.046, poly, 0, -0.045, -0.04, 0.24);                             // pistol grip
+  k.box(0.034, 0.072, 0.24, olive, 0, 0.028, -0.24, -0.06, 0, 0, 0.01);               // stock
+  k.box(0.046, 0.1, 0.014, poly, 0, 0.02, -0.385);
+  k.box(0.03, 0.03, 0.07, dark, 0, 0.105, 0.05).box(0.026, 0.026, 0.005, chrome, 0, 0.105, 0.087);   // red-dot sight
+  k.box(0.01, 0.012, 0.03, chrome, 0.024, 0.05, 0.0);
+  const g = k.build('rifle'); g.userData.muzzle = new THREE.Vector3(0, 0.044, 0.72); return g;
+}
+function makeSniper() {
+  const k = new Kit();
+  k.box(0.042, 0.06, 0.3, dark, 0, 0.04, 0.03, 0, 0, 0, 0.006);                       // receiver
+  k.cyl(0.0105, 0.009, 0.62, steel, 0, 0.05, 0.48);                                   // long barrel
+  k.cyl(0.018, 0.018, 0.07, dark, 0, 0.05, 0.82);                                     // muzzle brake
+  k.box(0.044, 0.062, 0.46, olive, 0, 0.014, 0.12, 0, 0, 0, 0.012);                    // the stock's forend
+  k.box(0.042, 0.11, 0.3, olive, 0, 0.0, -0.27, -0.08, 0, 0, 0.014); k.box(0.046, 0.12, 0.016, poly, 0, -0.005, -0.42);
+  k.box(0.034, 0.09, 0.05, olive, 0, -0.05, -0.06, 0.3);                              // grip
+  k.box(0.024, 0.07, 0.05, poly, 0, -0.03, 0.08);                                     // box magazine
+  k.cyl(0.016, 0.016, 0.3, dark, 0, 0.11, 0.06, 18); k.cyl(0.022, 0.02, 0.06, dark, 0, 0.11, 0.22, 18); k.cyl(0.02, 0.022, 0.05, dark, 0, 0.11, -0.11, 18);   // the scope
+  k.add(new THREE.CircleGeometry(0.019, 18), chrome, 0, 0.11, 0.251);                 // its lens
+  for (const z of [-0.02, 0.13]) k.box(0.016, 0.04, 0.02, steel, 0, 0.082, z);        // scope rings
+  k.cyl(0.006, 0.006, 0.05, chrome, 0.03, 0.05, -0.02, 8);                            // bolt handle
+  const g = k.build('sniper'); g.userData.muzzle = new THREE.Vector3(0, 0.05, 0.86); return g;
+}
 function makeKnife() {
   const k = new Kit();
   k.box(0.026, 0.03, 0.115, poly, 0, 0, 0.0, 0, 0, 0, 0.01);                       // handle
@@ -144,7 +193,7 @@ export function placeGun(walker, m, W, draw = 1) {
 
 // Where a gun is worn: in a holster on the right hip (muzzle down, along the thigh), or slung across the back (muzzle up over the left shoulder).
 // Worked out from the real body's bones, so it moves with the hips and the back as the character walks and runs.
-export const HOLD_AT = { pistol: 'hip', knife: 'hip', smg: 'back', shotgun: 'back', launcher: 'back' };
+export const HOLD_AT = { pistol: 'hip', knife: 'hip', revolver: 'hip', smg: 'back', shotgun: 'back', launcher: 'back', rifle: 'back', sniper: 'back' };
 const HELD = 0.33, _wv = new THREE.Vector3(), _wq = new THREE.Quaternion(), _a = new THREE.Vector3(), _b = new THREE.Vector3(), _c = new THREE.Vector3(), _wm = new THREE.Matrix4();
 function wornAt(walker, at, pos, q) {
   const P = walker.person, h = walker.h, fx = Math.sin(h), fz = Math.cos(h);
@@ -309,7 +358,7 @@ export class Arsenal {
   // env: { scene, fx (the particle system), police, traffic, city, peds, audio, camera, hud (toast), crime (kind), walker }
   constructor(env) {
     this.env = env; const { scene } = env;
-    this.models = { pistol: makePistol(), smg: makeSMG(), shotgun: makeShotgun(), launcher: makeLauncher(), knife: makeKnife() };
+    this.models = { pistol: makePistol(), smg: makeSMG(), shotgun: makeShotgun(), launcher: makeLauncher(), knife: makeKnife(), revolver: makeRevolver(), rifle: makeRifle(), sniper: makeSniper() };
     this.holder = new THREE.Group(); this.holder.visible = false; scene.add(this.holder);
     for (const k of ORDER) { this.models[k].visible = false; this.holder.add(this.models[k]); }
     this.models.knife.scale.setScalar(1.15);
@@ -339,9 +388,17 @@ export class Arsenal {
     return any;
   }
   needsStock() { return this.gren < GRENADES || ORDER.some(k => this.ammo[k].mag < WEAPONS[k].mag || this.ammo[k].reserve < WEAPONS[k].reserve); }
+  // Whether a gun is yours: the five you start with, and those bought at a gun shop (env.owns).
+  owns(k) { return !WEAPONS[k].buy || !!(this.env.owns && this.env.owns(k)); }
+  // Bought at a gun shop: boxes of rounds on top of the full load (up to four times it), and grenades (up to 16).
+  buyAmmo(k, rounds) { const a = this.ammo[k], w = WEAPONS[k]; if (!a) return false; const cap = w.mag + w.reserve * 4; if (a.mag + a.reserve >= cap) return false; a.reserve = Math.min(cap - a.mag, a.reserve + rounds); return true; }
+  buyGrenades(n) { if (this.gren >= GRENADES_MAX) return false; this.gren = Math.min(GRENADES_MAX, this.gren + n); return true; }
+  // (what to keep between games: main.js saves it now and then)
+  snapshot() { return { ammo: JSON.parse(JSON.stringify(this.ammo)), gren: this.gren }; }
+  restore(s) { if (!s || !s.ammo) return; for (const k of ORDER) if (s.ammo[k]) this.ammo[k] = { mag: s.ammo[k].mag | 0, reserve: s.ammo[k].reserve | 0 }; if (s.gren >= 0) this.gren = s.gren | 0; }
   restock(silent) {
-    for (const k of ORDER) this.ammo[k] = { mag: WEAPONS[k].mag, reserve: WEAPONS[k].reserve };
-    this.gren = GRENADES; this.reloadT = 0; if (silent) this.bootT = 0;
+    for (const k of ORDER) { const a = this.ammo[k]; this.ammo[k] = { mag: WEAPONS[k].mag, reserve: Math.max(WEAPONS[k].reserve, a ? a.reserve : 0) }; }          // (what was bought on top is kept)
+    this.gren = Math.max(GRENADES, this.gren || 0); this.reloadT = 0; if (silent) this.bootT = 0;
     if (!silent) { this.env.hud.toast('RESTOCKED FROM THE BOOT', 1.6); this.env.audio.beep(660, 0.08, 0.2); setTimeout(() => this.env.audio.beep(990, 0.1, 0.2), 90); }
   }
   get key() { return this.cur >= 0 ? ORDER[this.cur] : null; }
@@ -350,12 +407,13 @@ export class Arsenal {
   // --- Choosing --------------------------------------------------------------------------------------------------------------------
   // Choosing: 0..3, or -1 to put the gun away. Choosing the one already in hand puts it away.
   select(i) {
+    if (i >= 0 && ORDER[i] && !this.owns(ORDER[i])) { this.env.hud.toast(WEAPONS[ORDER[i]].name + ': BUY ONE AT A GUN SHOP', 1.6); return; }
     if (i === this.cur && this.swapT <= 0) i = -1;
     if (i === this.cur && this.swapT <= 0) return;
     if (i >= 0) this.last = i;
     this.pending = i; this.swapT = this.cur < 0 && this.draw === 0 ? 0.04 : 0.28;          // (empty-handed: the hand goes straight for the holster)
   }
-  cycle(d) { const from = this.swapT > 0 ? this.pending : this.cur; let i = from + d; if (i >= ORDER.length) i = -1; if (i < -1) i = ORDER.length - 1; this.select2(i); }
+  cycle(d) { const from = this.swapT > 0 ? this.pending : this.cur; let i = from; for (let n = 0; n <= ORDER.length; n++) { i += d; if (i >= ORDER.length) i = -1; if (i < -1) i = ORDER.length - 1; if (i < 0 || this.owns(ORDER[i])) break; } this.select2(i); }          // (past the guns you do not have)
   select2(i) { if (i >= 0) this.last = i; this.pending = i; this.swapT = this.cur < 0 && this.draw === 0 ? 0.04 : 0.28; }
   holster() { if (this.cur >= 0) { this.pending = -1; this.swapT = 0.2; } this.aimToggle = false; this.reloadT = 0; }
   toggleAim() { if (this.cur >= 0) this.aimToggle = !this.aimToggle; }
@@ -456,7 +514,7 @@ export class Arsenal {
     const hd = Math.hypot(dx, dz);
     walker.arms = this.draw > 0.01 ? W : null;
     W.draw = this.draw; W.aimK = this.aimK; W.recoil = this.recoil; W.reload = this.reloadT > 0 ? 1 - this.reloadT / this.reloadTotal : 0;
-    const k = this.key; if (k) { W.cfg = WEAPONS[k].cfg; W.kind = k; W.holster = HOLD_AT[k]; }
+    const k = this.key; if (k) { W.cfg = WEAPONS[k].cfg; W.kind = WEAPONS[k].like || k; W.holster = HOLD_AT[k]; }          // (kind: how it is reloaded: a revolver like the pistol, the rifles like the SMG)
     const yaw = hd > 0.5 ? Math.atan2(dx, dz) : walker.h;
     W.pitch = clamp(Math.atan2(dy, Math.max(hd, 2)), -0.85, 0.85); W.twist = wrapAngle(yaw - walker.h);
     walker.faceYaw = !isMelee && (this.aimK > 0.5 || this.lastFire < 1.6) && this.draw > 0.5 ? yaw : null;
@@ -511,7 +569,7 @@ export class Arsenal {
     fx.flash(_mz.x + _aim.x * 0.12, _mz.y + _aim.y * 0.12, _mz.z + _aim.z * 0.12, key === 'shotgun' ? 0.45 : key === 'pistol' ? 0.14 : 0.24, key === 'shotgun' ? 0.07 : 0.045, key === 'pistol' ? 2.5 : 5);
     for (let i = 0; i < (key === 'shotgun' ? 4 : 1); i++) fx.spark(_mz.x + _aim.x * 0.3, _mz.y + _aim.y * 0.3, _mz.z + _aim.z * 0.3, _aim.x * (8 + Math.random() * 16) + (Math.random() - 0.5) * 4, _aim.y * 10 + Math.random() * 2, _aim.z * (8 + Math.random() * 16) + (Math.random() - 0.5) * 4, 0.2);
     if (key === 'shotgun') fx.puff(_mz.x + _aim.x * 0.4, _mz.y, _mz.z + _aim.z * 0.4, _aim.x * 2, 0.8, _aim.z * 2, 0.25, 0.9, 0.55, 0.35, 2.5);
-    audio.shot(key); this.env.peds.scare(walker.x, walker.z, key === 'pistol' ? 28 : 55, 6, true);
+    audio.shot(WEAPONS[key].like || key); this.env.peds.scare(walker.x, walker.z, key === 'pistol' ? 28 : 55, 6, true);
     if (this.env.shake) this.env.shake(key === 'shotgun' ? 0.18 : key === 'smg' ? 0.05 : 0.07);
   }
   assist(o, d, cone) {                                           // bend d toward the nearest car whose centre is within the cone (radians)
@@ -614,6 +672,6 @@ export class Arsenal {
   // What the HUD shows.
   get hud() {
     const k = this.key, a = k ? this.ammo[k] : null;
-    return { key: k, name: k ? WEAPONS[k].name : null, mag: a ? a.mag : 0, reserve: a ? a.reserve : 0, reloading: this.reloadT > 0, reload: this.reloadT > 0 ? 1 - this.reloadT / this.reloadTotal : 0, melee: !!(k && WEAPONS[k].melee), drawn: this.drawn && !(k && WEAPONS[k].melee), aim: this.aimK, hit: this.hitT > 0, gren: this.gren, slots: ORDER.map((n, i) => ({ n: WEAPONS[n].name, i: i + 1, cur: i === this.cur, empty: this.ammo[n].mag + this.ammo[n].reserve === 0 })), kind: this.aimKind, spread: 1 };
+    return { key: k, name: k ? WEAPONS[k].name : null, mag: a ? a.mag : 0, reserve: a ? a.reserve : 0, reloading: this.reloadT > 0, reload: this.reloadT > 0 ? 1 - this.reloadT / this.reloadTotal : 0, melee: !!(k && WEAPONS[k].melee), drawn: this.drawn && !(k && WEAPONS[k].melee), aim: this.aimK, hit: this.hitT > 0, gren: this.gren, slots: ORDER.map((n, i) => ({ own: this.owns(n), n: WEAPONS[n].short || WEAPONS[n].name, i: i + 1, cur: i === this.cur, empty: this.ammo[n].mag + this.ammo[n].reserve === 0 })).filter(s => s.own), kind: this.aimKind, spread: 1 };
   }
 }

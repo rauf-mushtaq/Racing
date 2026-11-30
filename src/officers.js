@@ -310,7 +310,7 @@ export class Officers {
     }
   }
   hitPlayer(dmg, o) {
-    const P = this.env.police; this.sinceHit = 0; P.health -= dmg; P.damageFlash = Math.min(1, P.damageFlash + 0.22); P.shake = Math.min(1, P.shake + 0.1);
+    const P = this.env.police; this.sinceHit = 0; P.health -= P.hurtK(dmg); P.damageFlash = Math.min(1, P.damageFlash + 0.22); P.shake = Math.min(1, P.shake + 0.1);
     this.env.audio.thump(0.3); if (this.env.shake) this.env.shake(0.2);
   }
 

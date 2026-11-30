@@ -93,6 +93,8 @@ export class PoliceChase {
   // Far more police than before: a single star already sends a squad, and five stars is a small army.
   // After something small gone wrong (you drove off from a patrol car, or ran): only that one car comes after you (solo), until you do something worse.
   desiredCops() { return this.solo ? 1 : [0, 6, 10, 15, 20, 26][this.stars]; }
+  // What a hit on you costs (main.js sets it: body armour on foot, armour plating on your own car; otherwise all of it).
+  hurtK(d) { return this.hurtFilter ? this.hurtFilter(d) : d; }
   addHeat(a) { this.heat = Math.min(this.solo ? 1.95 : 5.99, this.heat + a); }
   // The one patrol car calls it in: every unit (a serious crime during a solo pursuit).
   callEveryone(near = 3) {
@@ -128,7 +130,7 @@ export class PoliceChase {
     this.fx.tracer(mx, my, mz, tx, ty, tz, 0.025, 0.05); this.fx.flash(mx, my, mz, 0.12, 0.04, 3);
     this.onCopGun && this.onCopGun(0.8, mx, my, mz);
     if (hit) {
-      const dmg = (c.kind ? 2.0 : 1.2) * (this.shieldT > 0 ? 0.3 : 1); this.health -= dmg; this.damageFlash = Math.min(1, this.damageFlash + 0.06); this.shake = Math.min(1, this.shake + 0.02);
+      const dmg = (c.kind ? 2.0 : 1.2) * (this.shieldT > 0 ? 0.3 : 1); this.health -= this.hurtK(dmg); this.damageFlash = Math.min(1, this.damageFlash + 0.06); this.shake = Math.min(1, this.shake + 0.02);
       if (this.officers) this.officers.sinceHit = 0; for (let i = 0; i < 2; i++) this.fx.spark(tx, ty, tz, (this.rnd() - 0.5) * 5, this.rnd() * 3, (this.rnd() - 0.5) * 5, 0.25);
     }
     if (!this.shotAt) { this.shotAt = true; this.messages.push('THE POLICE ARE SHOOTING'); }
@@ -138,7 +140,7 @@ export class PoliceChase {
   reset() {
     Object.assign(this, {
       result: 'running', health: 100, heat: 2.0, time: 0, hidden: 0, hiddenNeeded: 60, spotAcc: 0, nearest: 1e9, shake: 0, damageFlash: 0, bustT: 0,
-      ammoMissile: 6, ammoBomb: 4, kills: 0, officersDown: 0, shotAt: false, civilians: 0, maxStars: 2, spotted: true,
+      ammoMissile: 6 + (this.bonusMissiles | 0), ammoBomb: 4 + (this.bonusBombs | 0),          // (bonus: a gun shop's missile racks and bomb bay on your own car) kills: 0, officersDown: 0, shotAt: false, civilians: 0, maxStars: 2, spotted: true,
       blockT: 25, gunHeat: 0, cdOil: 0, cdSmoke: 0, cdShield: 0, shieldT: 0, gunOut: 0, jammed: false,
       lastSeenX: 0, lastSeenZ: 0, spawnT: 0, fireT: 1 / 16, regenMissile: 0, regenBomb: 0, endT: 0, spotCool: 0, wasSpotted: true, lastStars: 2, alt: 0, pulse: 0, shieldK: 0,
       mode: 'chase', stopGoal: null, rammed: 0, bumpedT: 0, sirenOn: true, solo: false, target: null,
@@ -417,7 +419,7 @@ export class PoliceChase {
         const cv = [cf[0] * c.speed + c.vx, cf[1] * c.speed + c.vz], j = applyImpulse(car, ox + nx * c.rad, oz + nz * c.rad, nx, nz, 0.25, 0.2, null, 1 / mt, cv);
         if (j > 0) {
           const dv = j / car.s.mass; c.vx -= nx * j / mt; c.vz -= nz * j / mt; c.speed *= 0.75; c.spin += (this.rnd() - 0.5) * j / mt * 0.6; if (dv > 2) c.roll += (this.rnd() - 0.5) * 0.3;
-          const dmg = Math.max(0, dv - 3) * 0.9 * (this.shieldT > 0 ? 0.2 : 1); this.health -= dmg; this.damageFlash = Math.min(1, this.damageFlash + dmg * 0.04); this.shake = Math.min(1, this.shake + dv * 0.025);
+          const dmg = Math.max(0, dv - 3) * 0.9 * (this.shieldT > 0 ? 0.2 : 1); this.health -= this.hurtK(dmg); this.damageFlash = Math.min(1, this.damageFlash + dmg * 0.04); this.shake = Math.min(1, this.shake + dv * 0.025);
           c.hp -= Math.max(0, j / mt - 1.5) * 5 + Math.max(0, j / car.s.mass - 1.5);
           if (c.hp <= 0 && !c.wreck) this.damageCop(c, 1, yours);
           if (yours) this.rammed = Math.max(this.rammed, dv);                                         // (driving into the patrol car that is pulling you over: stop.js calls everyone)
@@ -440,7 +442,7 @@ export class PoliceChase {
   playerHit(impulse, mass) {
     if (!this.active || this.result !== 'running') return;
     const dv = impulse / mass; if (dv < 6) return;
-    const dmg = (dv - 6) * 0.55 * (this.shieldT > 0 ? 0.35 : 1); this.health -= dmg; this.damageFlash = Math.min(1, this.damageFlash + dmg * 0.03); this.shake = Math.min(1, this.shake + dv * 0.02);
+    const dmg = (dv - 6) * 0.55 * (this.shieldT > 0 ? 0.35 : 1); this.health -= this.hurtK(dmg); this.damageFlash = Math.min(1, this.damageFlash + dmg * 0.03); this.shake = Math.min(1, this.shake + dv * 0.02);
   }
 
   // --- Explosions and the guns --------------------------------------------------------------------------------------------
@@ -456,7 +458,7 @@ export class PoliceChase {
       if (traffic.damage(t, dmg * fall * 0.9)) { this.civilians++; this.heat = Math.min(5.99, this.heat + 0.12); }
     }
     const dx = p.x - x, dz = p.z - z, d = Math.hypot(dx, dz);
-    if (d < radius * 0.8) { const fall = 1 - d / (radius * 0.8); this.health -= dmg * fall * 0.15 * (this.shieldT > 0 ? 0.3 : 1); this.damageFlash = Math.min(1, this.damageFlash + fall * 0.4); }
+    if (d < radius * 0.8) { const fall = 1 - d / (radius * 0.8); this.health -= this.hurtK(dmg * fall * 0.15 * (this.shieldT > 0 ? 0.3 : 1)); this.damageFlash = Math.min(1, this.damageFlash + fall * 0.4); }
     this.shake = Math.min(1, Math.max(this.shake, power * 0.9 / (1 + d * 0.04)));
     if (this.officers) this.officers.blast(x, z, y, radius, dmg);
     if (this.brawl) this.brawl.blast(x, z, y, radius, dmg);

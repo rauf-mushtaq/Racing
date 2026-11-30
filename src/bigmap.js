@@ -4,7 +4,7 @@
 // the world). Everything but the land is drawn live from the same numbers the game uses (the roads, the blocks, the river), so it is sharp at any zoom.
 import { NET, EDGES as NET_EDGES } from './roadnet.js';
 import { VENUES, VENUE_TYPES } from './venues.js';
-const PLACE_ICON = { petrol: 'P', shop: 'S', pawn: '$', pharmacy: '+', liquor: 'L', clothes: 'T', electronics: 'E', exchange: '€', jeweller: 'J', casino: 'C', gallery: 'A', bank: 'B', museum: 'M', gym: 'G' };
+const PLACE_ICON = { petrol: 'P', shop: 'S', pawn: '$', pharmacy: '+', liquor: 'L', clothes: 'T', guns: 'W', electronics: 'E', exchange: '€', jeweller: 'J', casino: 'C', gallery: 'A', bank: 'B', museum: 'M', gym: 'G' };
 import { netPlaces } from './newcity.js';
 import { $, clamp, hash3 } from './util.js';
 import { N, SP, hw, isBlvd, EDGE, blockRect, isPark } from './city.js';

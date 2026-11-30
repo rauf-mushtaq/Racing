@@ -69,6 +69,31 @@ export const OWN = [
   { id: 'own_top', slot: 'top', own: true, name: 'THE TOP YOU CAME IN', price: 0, blurb: 'Take it off: underneath, a plain vest (or put a new top on, which takes it off too).' },
   { id: 'own_legs', slot: 'legs', own: true, name: 'THE TROUSERS YOU CAME IN', price: 0, blurb: 'Take them off: underneath, boxer shorts (or put new trousers on).' },
 ];
+// ---- The gun shop ----------------------------------------------------------------------------------------------------------------------------------
+// Guns you do not have yet (weapons.js), boxes of rounds and grenades on top of the full load (up to four times it), body armour (it takes most of a hit
+// for you until it is used up), and add-ons for your own cars: armour plating (less damage in a chase), missile racks and a bomb bay (more of them in a
+// chase), an engine tune (more power) and sport tyres (more grip). Each add-on has levels, bought one after another.
+export const GUN_STOCK = [
+  { id: 'gun_revolver', kind: 'gun', gun: 'revolver', name: 'HEAVY REVOLVER', price: 2800, blurb: 'Six big rounds: slow, and very hard-hitting. Key 6.' },
+  { id: 'gun_rifle', kind: 'gun', gun: 'rifle', name: 'ASSAULT RIFLE', price: 9500, blurb: 'Thirty rounds, quick and accurate, a red-dot sight. Key 7.' },
+  { id: 'gun_sniper', kind: 'gun', gun: 'sniper', name: 'SNIPER RIFLE', price: 16000, blurb: 'Five rounds, one shot is usually enough; aim to look through the scope. Key 8.' },
+  { id: 'ammo_pistol', kind: 'ammo', gun: 'pistol', rounds: 48, name: 'PISTOL ROUNDS ×48', price: 90, blurb: 'For the silenced pistol.' },
+  { id: 'ammo_smg', kind: 'ammo', gun: 'smg', rounds: 120, name: 'SMG ROUNDS ×120', price: 160, blurb: 'For the submachine gun.' },
+  { id: 'ammo_shotgun', kind: 'ammo', gun: 'shotgun', rounds: 24, name: 'SHOTGUN SHELLS ×24', price: 140, blurb: 'For the pump shotgun.' },
+  { id: 'ammo_launcher', kind: 'ammo', gun: 'launcher', rounds: 3, name: 'ROCKETS ×3', price: 1500, blurb: 'For the rocket launcher.' },
+  { id: 'ammo_revolver', kind: 'ammo', gun: 'revolver', rounds: 24, name: 'REVOLVER ROUNDS ×24', price: 110, blurb: 'For the heavy revolver.' },
+  { id: 'ammo_rifle', kind: 'ammo', gun: 'rifle', rounds: 120, name: 'RIFLE ROUNDS ×120', price: 240, blurb: 'For the assault rifle.' },
+  { id: 'ammo_sniper', kind: 'ammo', gun: 'sniper', rounds: 15, name: 'SNIPER ROUNDS ×15', price: 300, blurb: 'For the sniper rifle.' },
+  { id: 'grenades', kind: 'grenades', n: 4, name: 'GRENADES ×4', price: 600, blurb: 'Up to sixteen at once. G to throw.' },
+  { id: 'armour_light', kind: 'armour', points: 50, name: 'LIGHT BODY ARMOUR', price: 900, blurb: 'A vest under your clothes: takes most of a hit for you, until 50 points are used up.' },
+  { id: 'armour_heavy', kind: 'armour', points: 100, name: 'HEAVY BODY ARMOUR', price: 2200, blurb: 'Plates front and back: 100 points.' },
+  { id: 'mod_plating', kind: 'mod', mod: 'plating', levels: [6000, 14000], name: 'CAR: ARMOUR PLATING', blurb: 'Your own cars take less damage in a chase: a quarter less, then nearly half.' },
+  { id: 'mod_missiles', kind: 'mod', mod: 'missiles', levels: [5000, 11000], name: 'CAR: MISSILE RACKS', blurb: 'Four more missiles at the start of every chase (eight at the second level).' },
+  { id: 'mod_bombs', kind: 'mod', mod: 'bombs', levels: [4000, 9000], name: 'CAR: BOMB BAY', blurb: 'Three more bombs at the start of every chase (six at the second level).' },
+  { id: 'mod_engine', kind: 'mod', mod: 'engine', levels: [7500, 15000, 26000], name: 'CAR: ENGINE TUNE', blurb: 'More power: 10% more torque at each stage (three stages).' },
+  { id: 'mod_tyres', kind: 'mod', mod: 'tyres', levels: [3500], name: 'CAR: SPORT TYRES', blurb: 'Softer, stickier tyres: 8% more grip.' },
+];
+export const MOD = (S, k) => (S.mods && S.mods[k]) | 0;
 export const SLOTS = ['top', 'legs', 'head', 'eyes', 'ears', 'neck', 'wrist', 'ring'];
 // What everyone starts with in the wardrobe besides what they have on: a white T-shirt and blue jeans (store.js).
 export const STARTER_CLOTHES = ['tee_white', 'jeans_blue'];
@@ -167,10 +192,10 @@ export class Life {
         else if (/^Digit[1-9]$/.test(e.code)) { const it = this.items()[+e.code.slice(5) - 1]; if (it) this.act(it.id); e.preventDefault(); e.stopPropagation(); }
       }, true);
     }
-    const kind = this.cur, list = this.items(), title = kind === 'cafe' ? 'THE CAFÉ BAR' : kind === 'jewellery' ? 'DIAMOND JEWELLER' : kind === 'wardrobe' ? 'YOUR WARDROBE' : 'THE CLOTHING STORE';
-    const sub = kind === 'cafe' ? 'Drinks. The good ones help you train; the bad ones set you back.' : kind === 'wardrobe' ? 'Everything you own: tap to put it on or take it off. With nothing on top or below, you are in your own clothes.' : 'Bought, it is yours for good: tap it again to put it on or take it off.';
+    const kind = this.cur, list = this.items(), title = kind === 'cafe' ? 'THE CAFÉ BAR' : kind === 'jewellery' ? 'DIAMOND JEWELLER' : kind === 'wardrobe' ? 'YOUR WARDROBE' : kind === 'guns' ? 'THE GUN SHOP' : 'THE CLOTHING STORE';
+    const sub = kind === 'guns' ? this.gunSub() : kind === 'cafe' ? 'Drinks. The good ones help you train; the bad ones set you back.' : kind === 'wardrobe' ? 'Everything you own: tap to put it on or take it off. With nothing on top or below, you are in your own clothes.' : 'Bought, it is yours for good: tap it again to put it on or take it off.';
     if (kind === 'wardrobe' && !list.length) { this.card.innerHTML = `<div class="sm-box"><div class="sm-head"><b>${title}</b></div><p class="sm-sub">Nothing yet: the clothing store and the jeweller sell things to wear.</p><button class="sm-close" data-close="1">CLOSE (ESC)</button></div>`; this.card.classList.remove('hidden'); return; }
-    const rows = list.map((it, i) => {
+    const rows = kind === 'guns' ? list.map((it, i) => this.gunRow(it, i)).join('') : list.map((it, i) => {
       const own = kind !== 'cafe' && this.owns(it.id), on = own && this.wearing(it);
       const btn = kind === 'cafe' ? `BUY ${money(it.price)}` : on ? 'TAKE OFF' : it.own ? 'PUT BACK ON' : own ? 'WEAR' : `BUY ${money(it.price)}`;
       const dis = kind === 'cafe' || !own ? this.cash < it.price : false;
@@ -185,8 +210,38 @@ export class Life {
     const t = Math.round((this.trainK - 1) * 100), s = Math.round((this.sprintK - 1) * 100);
     return `<p class="sm-fx">Right now: training ${t >= 0 ? t + '% quicker' : -t + '% slower'}${s ? `, sprint ${s > 0 ? s + '% quicker' : -s + '% slower'}` : ''}.</p>`;
   }
-  items() { return this.cur === 'cafe' ? DRINKS : this.cur === 'jewellery' ? JEWELLERY : this.cur === 'wardrobe' ? [...OWN, ...CLOTHES, ...JEWELLERY].filter(i => this.owns(i.id)).sort((a, b) => SLOTS.indexOf(a.slot) - SLOTS.indexOf(b.slot)) : [...OWN, ...CLOTHES]; }
-  act(id) { if (this.cur === 'cafe') this.drink(id); else if (this.owns(id)) this.wear(id); else this.buyWear(id); this.render(); this.env.onChange && this.env.onChange(); }
+  items() { return this.cur === 'guns' ? GUN_STOCK : this.cur === 'cafe' ? DRINKS : this.cur === 'jewellery' ? JEWELLERY : this.cur === 'wardrobe' ? [...OWN, ...CLOTHES, ...JEWELLERY].filter(i => this.owns(i.id)).sort((a, b) => SLOTS.indexOf(a.slot) - SLOTS.indexOf(b.slot)) : [...OWN, ...CLOTHES]; }
+  // ---- The gun shop's card ------------------------------------------------------------------------------------------------------------------------------
+  gunSub() { const S = this.S, A = this.env.arsenal; return `Body armour: ${S.armour | 0} points. Grenades: ${A ? A.gren : 0}. Car add-ons are for your own cars (not ones taken from the street).`; }
+  gunState(it) {
+    const S = this.S, A = this.env.arsenal;
+    if (it.kind === 'gun') return A && A.owns(it.gun) ? { btn: 'YOURS', dis: true } : { btn: `BUY ${money(it.price)}`, price: it.price };
+    if (it.kind === 'ammo') { if (A && !A.owns(it.gun)) return { btn: 'NEED THE GUN', dis: true }; const a = A && A.ammo[it.gun]; return { btn: `BUY ${money(it.price)}`, price: it.price, note: a ? `${a.mag + a.reserve} now` : '' }; }
+    if (it.kind === 'grenades') return { btn: `BUY ${money(it.price)}`, price: it.price };
+    if (it.kind === 'armour') return (S.armour | 0) >= it.points ? { btn: 'WEARING IT', dis: true } : { btn: `BUY ${money(it.price)}`, price: it.price };
+    const lv = MOD(S, it.mod); return lv >= it.levels.length ? { btn: 'FITTED', dis: true, note: `level ${lv}` } : { btn: `${lv ? 'UPGRADE' : 'FIT'} ${money(it.levels[lv])}`, price: it.levels[lv], note: lv ? `level ${lv} of ${it.levels.length}` : '' };
+  }
+  gunRow(it, i) {
+    const st = this.gunState(it), dis = st.dis || this.cash < (st.price || 0), head = i === 0 || GUN_STOCK[i - 1].kind !== it.kind && !(it.kind === 'grenades' && GUN_STOCK[i - 1].kind === 'ammo') ? `<h4 class="sm-h">${{ gun: 'GUNS', ammo: 'AMMUNITION AND GRENADES', grenades: 'AMMUNITION AND GRENADES', armour: 'BODY ARMOUR', mod: 'CAR ADD-ONS' }[it.kind]}</h4>` : '';
+    return `${head}<div class="sm-row"><div><b>${it.name}</b><p>${it.blurb}${st.note ? ` <em>(${st.note})</em>` : ''}</p></div><button data-i="${it.id}" ${dis ? 'disabled' : ''}>${st.btn}</button></div>`;
+  }
+  buyGun(id) {
+    const it = GUN_STOCK.find(g => g.id === id), A = this.env.arsenal, S = this.S; if (!it) return false;
+    const st = this.gunState(it); if (st.dis) return false;
+    if (!this.pay(st.price)) { this.toast('NOT ENOUGH MONEY', 1.2); return false; }
+    let ok = true;
+    if (it.kind === 'gun') { (S.guns || (S.guns = {}))[it.gun] = true; this.toast(it.name + ': YOURS (KEY ' + { revolver: 6, rifle: 7, sniper: 8 }[it.gun] + ')', 2); }
+    else if (it.kind === 'ammo') { ok = A && A.buyAmmo(it.gun, it.rounds); this.toast(ok ? it.name + ': LOADED UP' : 'YOU CANNOT CARRY ANY MORE OF THOSE', 1.4); }
+    else if (it.kind === 'grenades') { ok = A && A.buyGrenades(it.n); this.toast(ok ? 'GRENADES: ' + A.gren : 'YOU CANNOT CARRY ANY MORE GRENADES', 1.4); }
+    else if (it.kind === 'armour') { S.armour = it.points; this.toast(it.name + ': ON', 1.4); }
+    else { (S.mods || (S.mods = {}))[it.mod] = MOD(S, it.mod) + 1; this.toast(it.name.replace('CAR: ', '') + ': FITTED TO YOUR CARS (LEVEL ' + S.mods[it.mod] + ')', 2); }
+    if (!ok) { S.cash = this.cash + st.price; }                                                 // (nothing to give: no charge)
+    this.env.save(); this.env.saveArsenal && this.env.saveArsenal(); this.env.audio && this.env.audio.beep && this.env.audio.beep(ok ? 1000 : 300, 0.07, 0.15);
+    this.render(); return ok;
+  }
+  // Body armour: takes 70% of a hit until its points are used up. Returns what gets through.
+  absorb(d) { const a = this.S.armour || 0; if (a <= 0 || !(d > 0)) return d; const take = Math.min(a, d * 0.7); this.S.armour = a - take; if (this.S.armour <= 0.01) { this.S.armour = 0; this.toast('YOUR BODY ARMOUR IS GONE', 1.4); } return d - take; }
+  act(id) { if (this.cur === 'guns') { this.buyGun(id); this.env.onChange && this.env.onChange(); return; } if (this.cur === 'cafe') this.drink(id); else if (this.owns(id)) this.wear(id); else this.buyWear(id); this.render(); this.env.onChange && this.env.onChange(); }
 }
 
 const CSS = `
@@ -194,6 +249,7 @@ const CSS = `
   #shopmenu { position: fixed; inset: 0; z-index: 55; display: grid; place-items: center; background: rgba(4,4,8,0.45); pointer-events: auto; }
   #shopmenu .sm-box { width: min(620px, calc(100vw - 32px)); max-height: calc(100vh - 32px); overflow: auto; background: rgba(12,13,16,0.95); border: 1px solid rgba(255,255,255,0.16); border-radius: 16px; padding: 16px 18px; color: #fff; font: 500 14px Barlow, sans-serif; }
   #shopmenu .sm-head { display: flex; align-items: baseline; gap: 10px; } #shopmenu .sm-head b { font: 800 italic 28px 'Barlow Condensed', sans-serif; } #shopmenu .sm-head em { margin-left: auto; font: 700 20px 'Barlow Condensed', sans-serif; font-style: normal; color: #7dffa8; }
+  #shopmenu h4.sm-h { margin: 12px 0 6px; font: 800 14px 'Barlow Condensed', sans-serif; letter-spacing: 0.18em; opacity: 0.7; }
   #shopmenu .sm-sub, #shopmenu .sm-fx { margin: 2px 0 10px; opacity: 0.75; } #shopmenu .sm-fx { color: #f2c230; opacity: 1; }
   #shopmenu .sm-row { display: flex; gap: 10px; align-items: center; border: 1px solid rgba(255,255,255,0.12); border-radius: 10px; padding: 8px 10px; margin-bottom: 7px; }
   #shopmenu .sm-row.good { border-left: 4px solid #4fd17a; } #shopmenu .sm-row.bad { border-left: 4px solid #e0503a; } #shopmenu .sm-row.on { border-color: #f2c230; background: rgba(242,194,48,0.1); }

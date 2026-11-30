@@ -312,6 +312,41 @@ export const PLANS = {
     R.cams.push({ x: R.ox + W / 2 - 0.5, y: R.oy + H - 0.3, z: R.oz + 0.5, yaw: -0.7, sweep: 0.6, range: 13, fov: 0.6 });
     R.spot('clerk', 4.4, 3.2, Math.PI, { armed: true }); R.spot('customer', -2.4, 4.0, 0, { aisle: true }); R.spot('customer', 1.6, 8.0, 0, { aisle: true });
   },
+  // ---- A gun shop: rifles and shotguns on racks up the back wall, pistols under the glass of the long counter, boxes of ammunition on shelves, targets
+  // on a board, a door to the range behind. The owner behind the counter is armed. You buy at the counter (heist.js, life.js), or rob the till and the safe.
+  guns(R, v, rnd) {
+    const W = 14, D = 11, H = 3.4, dark = C(0x1c1d20), steel = C(0x3a3d42), wood = C(0x5a3a22), olive = C(0x4b5438), board = C(0x7a5a3a);
+    R.shell(W, D, H, { floor: C(0xffffff), wall: C(0xd9d4c8), trim: C(0x8a1a14) });
+    // The back wall: a pegboard, and the long guns on it in rows (each a barrel, a body and a stock).
+    R.box('wood', -W / 2 + 0.6, D - 0.12, W / 2 - 0.6, D - 0.05, 0.9, 3.0, board);
+    for (const [y, kind] of [[2.55, 0], [2.05, 1], [1.55, 2]]) for (let x = -W / 2 + 1.0; x < W / 2 - 1.2; x += 0.52) {
+      const len = kind === 2 ? 1.0 : 0.85 + rnd() * 0.2, body = kind === 1 ? olive : rnd() < 0.5 ? dark : wood;
+      R.box('metal', x, D - 0.22, x + len * 0.45, D - 0.16, y - 0.018, y + 0.018, steel);                                      // barrel
+      R.box('prop', x + len * 0.45, D - 0.24, x + len * 0.75, D - 0.14, y - 0.06, y + 0.06, body);                         // body
+      R.box('prop', x + len * 0.55, D - 0.23, x + len * 0.62, D - 0.15, y - 0.16, y - 0.05, dark);                          // magazine or grip
+      R.box('prop', x + len * 0.75, D - 0.23, x + len, D - 0.15, y - 0.09, y + 0.04, kind === 1 ? dark : wood);            // stock
+    }
+    // The counter: glass on top, pistols on velvet inside; the till.
+    R.slab('prop', -5, 6.6, 4, 7.4, 0, 0.95, dark, C(0x2a2622), true);
+    glassBox(R, -5, 6.6, 4, 7.4, 0.95, 1.12);
+    R.box('prop', -4.9, 6.7, 3.9, 7.3, 0.95, 0.96, C(0x5a1418));
+    for (let x = -4.6; x < 3.6; x += 0.45) { R.box('metal', x, 6.9, x + 0.17, 6.94, 0.96, 0.99, steel); R.box('prop', x - 0.01, 6.94, x + 0.05, 7.04, 0.96, 0.985, dark); }
+    till(R, 3.0, 7.0, 1.12);
+    R.item({ id: 'till', type: 'till', x: 3.0, z: 6.0, y: 1.1, r: 1.9, label: 'EMPTY THE TILL', dur: 2.6, value: 1400 + Math.round(rnd() * 1800), staff: true });
+    // Ammunition: shelves of boxes down the left wall; targets on a board on the right.
+    R.box('wood', -W / 2 + 0.05, 1.5, -W / 2 + 0.5, 6.0, 0, 2.2, wood, true);
+    for (const y of [0.4, 0.85, 1.3, 1.75]) for (let z = 1.6; z < 5.9; z += 0.22) R.box('prop', -W / 2 + 0.1, z, -W / 2 + 0.42, z + 0.17, y, y + 0.1 + rnd() * 0.05, C([0x2a5a2a, 0x8a6a1a, 0x6a1a1a, 0x1a2a5a][(rnd() * 4) | 0]));
+    R.box('wood', W / 2 - 0.08, 2.0, W / 2 - 0.04, 5.6, 1.0, 2.6, board);
+    for (let i = 0; i < 4; i++) { const z = 2.4 + i * 0.85; R.box('prop', W / 2 - 0.1, z - 0.3, W / 2 - 0.08, z + 0.3, 1.25, 2.3, C(0xf0ece2)); R.box('prop', W / 2 - 0.11, z - 0.08, W / 2 - 0.09, z + 0.08, 1.75, 1.85, C(0xb01a14)); }
+    // The door to the range, and the back office with the safe.
+    R.box('metal', -1.0, D - 0.06, 0.4, D, 0, 2.2, C(0x4a4d52));
+    R.box('wall', 4.6, 7.6, 4.8, D, 0, H, C(0xcfc9bc), true); R.box('wall', 4.8, 7.6, 6.0, 7.8, 0, H, C(0xcfc9bc), true);
+    R.box('metal', 5.6, D - 1.2, 6.6, D - 0.2, 0, 1.1, C(0x2b2e33), true); R.box('emit', 5.9, D - 1.24, 6.3, D - 1.2, 0.7, 0.8, C(0xff3a2a).multiplyScalar(2));
+    R.item({ id: 'safe', type: 'safe', x: 6.1, z: D - 1.9, y: 0.6, r: 1.6, label: 'CRACK THE SAFE', dur: 8, value: 3200 + Math.round(rnd() * 3200), loud: false, obj: null });
+    ceilLights(R, [-4, -0.5, 3], [2.5, 5.5, 8.5], 1.2, 0.22, 3.0); R.light(-3, 3.1, 3, 1); R.light(3, 3.1, 3, 1); R.light(-1, 3.1, 8.5, 1); R.light(5.6, 3.1, 9.6, 0.4);
+    R.cams.push({ x: R.ox + W / 2 - 0.5, y: R.oy + H - 0.3, z: R.oz + 0.5, yaw: -0.7, sweep: 0.6, range: 14, fov: 0.6 });
+    R.spot('owner', -0.5, 8.1, Math.PI, { armed: true }); R.spot('clerk', 2.4, 8.1, Math.PI); R.spot('customer', -3.5, 4.0, 0, { aisle: true }); R.spot('customer', 2.5, 3.2, Math.PI, { aisle: true });
+  },
   // ---- A clothing store: rails of shirts, jackets and dresses on the floor, folded jeans and jumpers on the shelves, a wall of caps and hats, a long
   // mirror, two fitting rooms at the back; the counter by the door with its till, and the back office's safe. You can buy things here (heist.js, life.js),
   // or rob it.
