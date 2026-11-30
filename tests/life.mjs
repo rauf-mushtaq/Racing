@@ -5,10 +5,13 @@
 import { check, open, step, finish } from './lib.mjs';
 
 try {
-  const { page: P, logs } = await open();
+  const { page: P, logs } = await open({ init: () => { try { localStorage.setItem('sunsetcity.v1', JSON.stringify({ quality: 'ultra', renderScale: 0.75 })); } catch (e) { /* private mode */ } } });          // (Ultra saved from last time: it still opens on Low)
   await P.evaluate(() => { window.__noRender = true; });
   const start = await P.evaluate(() => { const g = window.__game; return { cash: g.settings.cash, outfit: g.settings.outfit }; });
   check('a new game: an ordinary person in casual clothes, with an average saver\'s money (not poor, not rich)', start.cash === 4200 && start.outfit === 'tee', JSON.stringify(start));
+  // Low graphics every time the game is opened, whatever was saved; a choice made in SETTINGS lasts while it stays open.
+  const q = await P.evaluate(() => ({ now: window.__game.settings.quality, chosen: (() => { try { return sessionStorage.getItem('sunsetcity.v1.quality'); } catch (e) { return 'x'; } })() }));
+  check('the game opens on Low graphics, even with Ultra saved from last time', q.now === 'low' && !q.chosen, JSON.stringify(q));
   await P.click('button[data-m="free"]');
   await P.waitForFunction(() => window.__game.game.state === 'free', null, { timeout: 120000 });
   await step(P, 60);

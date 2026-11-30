@@ -1,7 +1,7 @@
 // Menus: the main menu panels (events, police chase, garage, settings, controls) and the way back to the menu.
 // main.js owns the game; it passes what these panels need in C (things that are created later are read through C when used).
 import { $, fmtTime } from './util.js';
-import { settings, save, resetProgress } from './store.js';
+import { settings, save, resetProgress, chooseQualityForSession } from './store.js';
 import { Q, GPU } from './quality.js';
 import { EVENTS, buildRoute } from './events.js';
 import { setPaint, PAINTS } from './carModel.js';
@@ -158,7 +158,7 @@ export function initMenus(C) {
     el.querySelectorAll('[data-s]').forEach(b => b.addEventListener('click', async () => {
       const key = b.dataset.s, v = JSON.parse(b.dataset.v), spec = SETTINGS.find(s => s.key === key);
       if (key === 'touchSteer' && v === 'tilt') { const ok = await input.enableTilt(); if (!ok) { C.hud.toast('Tilt is not available', 2); return; } }
-      settings[key] = v; save();
+      settings[key] = v; save(); if (key === 'quality') chooseQualityForSession(v);          // (kept while the game is open; opened again it starts on Low: store.js)
       el.querySelectorAll(`[data-s="${key}"]`).forEach(x => x.classList.toggle('on', x === b));
       if (spec.reload) { location.reload(); return; }
       applyAids(); applyVolume(); applyWeather(); if (key === 'crowd') C.peds.setCount(C.crowdCount()); $('fps').classList.toggle('hidden', !settings.fps);

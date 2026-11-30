@@ -4,7 +4,7 @@
 import { check, open, step, finish, browser } from './lib.mjs';
 
 try {
-  const init = `try { localStorage.setItem('sunsetcity.v1', JSON.stringify({ quality: 'high', renderScale: 0.75, rt2: 'full', tod: 'golden', todV: 2 })); } catch (e) {}`;
+  const init = `try { localStorage.setItem('sunsetcity.v1', JSON.stringify({ quality: 'high', renderScale: 0.75, rt2: 'full', tod: 'golden', todV: 2 })); sessionStorage.setItem('sunsetcity.v1.quality', 'high'); } catch (e) {}`;          // (the game opens on Low: High is chosen for this session, as SETTINGS does)
   const { page: P, logs } = await open({ w: 640, h: 360, init });
   await P.evaluate(() => { window.__noRender = true; window.__fixedRes = true; });
   await P.click('button[data-m="free"]', { timeout: 240000 });

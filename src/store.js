@@ -3,7 +3,7 @@
 const KEY = 'sunsetcity.v1';
 const defaults = {
   tod: 'golden',        // 'golden' | 'day' | 'sunset'
-  quality: null,        // 'ultra' | 'high' | 'medium' | 'low'; null picks one for the device
+  quality: 'low',       // 'ultra' | 'high' | 'medium' | 'low': always Low when the game is opened (see below)
   renderScale: 1,       // 0.75 | 1 | 1.25 | 1.5 times the screen's pixel density
   fps: false,
   rt: true,             // (old on/off setting, used only if rt2 was never chosen)
@@ -46,6 +46,11 @@ if (data.cityV !== 2) { data.city = 'new'; data.cityV = 2; }
 if (data.lifeV !== 1) { if (!(data.cash > 0) && !data.heists && !data.garage) data.cash = 4200; if (data.outfit === 'agent') data.outfit = 'tee'; data.lifeV = 1; }
 // (and a white T-shirt and blue jeans in the wardrobe to change into: life.js)
 if (data.clothesV !== 1) { data.owned = Object.assign({ tee_white: true, jeans_blue: true }, data.owned || {}); data.clothesV = 1; }
+// Every time the game is opened it starts on Low graphics, whatever was chosen before. A setting chosen in SETTINGS (the page reloads to apply it) is
+// kept for as long as the game stays open (sessionStorage: this tab, or the home-screen app until it is closed); opened again, it is Low.
+let chosenQuality = null; try { chosenQuality = sessionStorage.getItem(KEY + '.quality'); } catch (e) { /* storage blocked */ }
+data.quality = ['ultra', 'high', 'medium', 'low'].includes(chosenQuality) ? chosenQuality : 'low';
+export function chooseQualityForSession(q) { try { sessionStorage.setItem(KEY + '.quality', q); } catch (e) { /* storage blocked */ } }
 export const settings = data;
 // Starting again from scratch (SETTINGS on the main menu): everything you have done and own goes: your money (back to what you start with), the cars
 // you bought, your houses, what you bought to wear, the gym, the story, your record with the police, the robberies, the places found, the best times and
