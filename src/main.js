@@ -1522,7 +1522,7 @@ function heistTargets() { return heist && heist.active ? heist.targets() : null;
 function hurtPlayer(d) {
   if (story && story.perk('tough')) d *= 0.66;                                                     // (a Viper: hard as nails)
   if (!game.chaseOn && life) d = life.absorb(d);                                                     // (body armour from a gun shop; in a chase, police.hurtFilter)
-  if (game.chaseOn) { police.health -= d; police.damageFlash = Math.min(1, police.damageFlash + 0.22); police.shake = Math.min(1, police.shake + 0.1); return; }
+  if (game.chaseOn) { police.health -= police.hurtK(d); police.damageFlash = Math.min(1, police.damageFlash + 0.22); police.shake = Math.min(1, police.shake + 0.1); return; }
   game.hp = Math.max(0, (game.hp ?? 100) - d); game.hpT = 0; game.hurtFlash = Math.min(1, (game.hurtFlash || 0) + 0.28);
   if (game.hp <= 0 && !game.ko) knockedOut();
 }

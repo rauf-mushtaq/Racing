@@ -321,9 +321,10 @@ export const PLANS = {
     R.box('wood', -W / 2 + 0.6, D - 0.12, W / 2 - 0.6, D - 0.05, 0.9, 3.0, board);
     for (const [y, kind] of [[2.55, 0], [2.05, 1], [1.55, 2]]) for (let x = -W / 2 + 1.0; x < W / 2 - 1.2; x += 0.52) {
       const len = kind === 2 ? 1.0 : 0.85 + rnd() * 0.2, body = kind === 1 ? olive : rnd() < 0.5 ? dark : wood;
-      R.box('metal', x, D - 0.2, x + len * 0.45, D - 0.16, y - 0.012, y + 0.012, steel);                                      // barrel
-      R.box('prop', x + len * 0.45, D - 0.21, x + len * 0.75, D - 0.15, y - 0.04, y + 0.04, body);                         // body
-      R.box('prop', x + len * 0.75, D - 0.21, x + len, D - 0.15, y - 0.06, y + 0.02, kind === 1 ? dark : wood);            // stock
+      R.box('metal', x, D - 0.22, x + len * 0.45, D - 0.16, y - 0.018, y + 0.018, steel);                                      // barrel
+      R.box('prop', x + len * 0.45, D - 0.24, x + len * 0.75, D - 0.14, y - 0.06, y + 0.06, body);                         // body
+      R.box('prop', x + len * 0.55, D - 0.23, x + len * 0.62, D - 0.15, y - 0.16, y - 0.05, dark);                          // magazine or grip
+      R.box('prop', x + len * 0.75, D - 0.23, x + len, D - 0.15, y - 0.09, y + 0.04, kind === 1 ? dark : wood);            // stock
     }
     // The counter: glass on top, pistols on velvet inside; the till.
     R.slab('prop', -5, 6.6, 4, 7.4, 0, 0.95, dark, C(0x2a2622), true);

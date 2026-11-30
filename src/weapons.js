@@ -26,7 +26,7 @@ export const WEAPONS = {
 Object.assign(WEAPONS, {
   revolver: { name: 'HEAVY REVOLVER', slot: 6, mag: 6, reserve: 36, rate: 1.9, dmg: 44, pellets: 1, spread: 0.004, kick: 1.0, reload: 1.9, range: 150, like: 'pistol', buy: true, cfg: { rx: 0.03, ry: -0.04, rz: 0.46, lx: -0.035, ly: -0.015, lz: 0.0, kick: 0.11 }, hold: 0.55 },
   rifle:    { name: 'ASSAULT RIFLE',  slot: 7, mag: 30, reserve: 180, rate: 9.5, dmg: 13, pellets: 1, spread: 0.011, kick: 0.35, reload: 2.1, range: 220, like: 'smg', buy: true, cfg: { rx: 0.09, ry: -0.06, rz: 0.27, lx: 0.0, ly: 0.02, lz: 0.22, kick: 0.04 }, hold: 0.6 },
-  sniper:   { name: 'SNIPER RIFLE',   slot: 8, mag: 5, reserve: 30, rate: 0.75, dmg: 120, pellets: 1, spread: 0.0006, kick: 1.0, reload: 2.8, range: 600, like: 'smg', buy: true, scope: true, cfg: { rx: 0.09, ry: -0.08, rz: 0.24, lx: 0.0, ly: 0.015, lz: 0.26, kick: 0.1 }, hold: 0.6 },
+  sniper:   { name: 'SNIPER RIFLE',   short: 'SNIPER', slot: 8, mag: 5, reserve: 30, rate: 0.75, dmg: 120, pellets: 1, spread: 0.0006, kick: 1.0, reload: 2.8, range: 600, like: 'smg', buy: true, scope: true, cfg: { rx: 0.09, ry: -0.08, rz: 0.24, lx: 0.0, ly: 0.015, lz: 0.26, kick: 0.1 }, hold: 0.6 },
 });
 export const ORDER = ['pistol', 'smg', 'shotgun', 'launcher', 'knife', 'revolver', 'rifle', 'sniper'];
 const GRENADES = 4, GRENADES_MAX = 16;          // (the boot refills to 4; bought ones go on top, up to 16)
@@ -131,12 +131,12 @@ function makeRifle() {
   const k = new Kit();
   k.box(0.044, 0.07, 0.34, olive, 0, 0.04, 0.05, 0, 0, 0, 0.006);                     // receiver
   k.box(0.024, 0.012, 0.32, steel, 0, 0.082, 0.07);                                   // top rail
-  k.box(0.05, 0.06, 0.26, poly, 0, 0.042, 0.33, 0, 0, 0, 0.008);                      // handguard
+  k.box(0.044, 0.052, 0.26, poly, 0, 0.042, 0.33, 0, 0, 0, 0.008);                     // handguard
   for (let i = 0; i < 7; i++) k.box(0.052, 0.008, 0.012, dark, 0, 0.045, 0.22 + i * 0.033, 0, 0, 0, 0.002);
   k.cyl(0.011, 0.011, 0.2, dark, 0, 0.044, 0.56); k.cyl(0.016, 0.016, 0.06, dark, 0, 0.044, 0.68);       // barrel, flash hider
   k.box(0.026, 0.19, 0.04, poly, 0, -0.075, 0.12, 0.28);                              // curved magazine
   k.box(0.036, 0.1, 0.046, poly, 0, -0.045, -0.04, 0.24);                             // pistol grip
-  k.box(0.04, 0.085, 0.26, olive, 0, 0.025, -0.25, -0.06, 0, 0, 0.01);                // stock
+  k.box(0.034, 0.072, 0.24, olive, 0, 0.028, -0.24, -0.06, 0, 0, 0.01);               // stock
   k.box(0.046, 0.1, 0.014, poly, 0, 0.02, -0.385);
   k.box(0.03, 0.03, 0.07, dark, 0, 0.105, 0.05).box(0.026, 0.026, 0.005, chrome, 0, 0.105, 0.087);   // red-dot sight
   k.box(0.01, 0.012, 0.03, chrome, 0.024, 0.05, 0.0);
@@ -147,12 +147,12 @@ function makeSniper() {
   k.box(0.042, 0.06, 0.3, dark, 0, 0.04, 0.03, 0, 0, 0, 0.006);                       // receiver
   k.cyl(0.0105, 0.009, 0.62, steel, 0, 0.05, 0.48);                                   // long barrel
   k.cyl(0.018, 0.018, 0.07, dark, 0, 0.05, 0.82);                                     // muzzle brake
-  k.box(0.05, 0.075, 0.5, olive, 0, 0.012, 0.12, 0, 0, 0, 0.012);                     // the stock's forend
+  k.box(0.044, 0.062, 0.46, olive, 0, 0.014, 0.12, 0, 0, 0, 0.012);                    // the stock's forend
   k.box(0.042, 0.11, 0.3, olive, 0, 0.0, -0.27, -0.08, 0, 0, 0.014); k.box(0.046, 0.12, 0.016, poly, 0, -0.005, -0.42);
   k.box(0.034, 0.09, 0.05, olive, 0, -0.05, -0.06, 0.3);                              // grip
   k.box(0.024, 0.07, 0.05, poly, 0, -0.03, 0.08);                                     // box magazine
-  k.cyl(0.021, 0.021, 0.3, dark, 0, 0.115, 0.06, 18); k.cyl(0.028, 0.026, 0.06, dark, 0, 0.115, 0.22, 18); k.cyl(0.026, 0.028, 0.05, dark, 0, 0.115, -0.11, 18);   // the scope
-  k.add(new THREE.CircleGeometry(0.024, 18), chrome, 0, 0.115, 0.251);                // its lens
+  k.cyl(0.016, 0.016, 0.3, dark, 0, 0.11, 0.06, 18); k.cyl(0.022, 0.02, 0.06, dark, 0, 0.11, 0.22, 18); k.cyl(0.02, 0.022, 0.05, dark, 0, 0.11, -0.11, 18);   // the scope
+  k.add(new THREE.CircleGeometry(0.019, 18), chrome, 0, 0.11, 0.251);                 // its lens
   for (const z of [-0.02, 0.13]) k.box(0.016, 0.04, 0.02, steel, 0, 0.082, z);        // scope rings
   k.cyl(0.006, 0.006, 0.05, chrome, 0.03, 0.05, -0.02, 8);                            // bolt handle
   const g = k.build('sniper'); g.userData.muzzle = new THREE.Vector3(0, 0.05, 0.86); return g;
@@ -672,6 +672,6 @@ export class Arsenal {
   // What the HUD shows.
   get hud() {
     const k = this.key, a = k ? this.ammo[k] : null;
-    return { key: k, name: k ? WEAPONS[k].name : null, mag: a ? a.mag : 0, reserve: a ? a.reserve : 0, reloading: this.reloadT > 0, reload: this.reloadT > 0 ? 1 - this.reloadT / this.reloadTotal : 0, melee: !!(k && WEAPONS[k].melee), drawn: this.drawn && !(k && WEAPONS[k].melee), aim: this.aimK, hit: this.hitT > 0, gren: this.gren, slots: ORDER.map((n, i) => ({ own: this.owns(n), n: WEAPONS[n].name, i: i + 1, cur: i === this.cur, empty: this.ammo[n].mag + this.ammo[n].reserve === 0 })).filter(s => s.own), kind: this.aimKind, spread: 1 };
+    return { key: k, name: k ? WEAPONS[k].name : null, mag: a ? a.mag : 0, reserve: a ? a.reserve : 0, reloading: this.reloadT > 0, reload: this.reloadT > 0 ? 1 - this.reloadT / this.reloadTotal : 0, melee: !!(k && WEAPONS[k].melee), drawn: this.drawn && !(k && WEAPONS[k].melee), aim: this.aimK, hit: this.hitT > 0, gren: this.gren, slots: ORDER.map((n, i) => ({ own: this.owns(n), n: WEAPONS[n].short || WEAPONS[n].name, i: i + 1, cur: i === this.cur, empty: this.ammo[n].mag + this.ammo[n].reserve === 0 })).filter(s => s.own), kind: this.aimKind, spread: 1 };
   }
 }
