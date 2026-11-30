@@ -1,7 +1,7 @@
 // Sunset City: start-up, the game loop, cameras, menus and races.
 import * as THREE from 'three';
 import { Mocap } from './mocap.js';
-import { Life, housePrice } from './life.js';
+import { Life, housePrice, MOD } from './life.js';
 import { dress, canStripLegs } from './wear.js';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
@@ -352,11 +352,15 @@ async function build() {
     crime: kind => gunCrime(kind), heat: a => { if (game.chaseOn) police.addHeat(a); },
     boom: (x, z, p) => police.onBoom && police.onBoom(x, z, p), shake: v => { game.shake = Math.max(game.shake, v); },
     active: () => !!game.onFoot && game.state === 'free' && !(jail && jail.locked) && !(stop && stop.state === 'cuff'), get touch() { return input.lastDevice === 'touch'; },
+    owns: k => !!(settings.guns && settings.guns[k]),          // (the guns bought at a gun shop: life.js)
   });
+  arsenal.restore(settings.arsenal);                                                    // (the ammunition and grenades you had, bought ones included)
   walker.placeWeapon = w => arsenal.place(w);
   interior = new Interior({ scene, camera, renderer, walker, audio, get hud() { return hud; }, shadows: Q.shadows ? (Q.shadow >= 2048 ? 2 : 1) : 0 });
-  life = new Life({ settings, save, toast: (t, s) => hud.toast(t, s), audio, get gym() { return gym; }, dress: () => dressAll(), canStripLegs: () => !walker.person || canStripLegs(walker.person) });          // (money, houses, drinks, what you wear: life.js)
+  life = new Life({ settings, save, toast: (t, s) => hud.toast(t, s), audio, get gym() { return gym; }, get arsenal() { return arsenal; }, saveArsenal: () => { settings.arsenal = arsenal.snapshot(); save(); }, dress: () => dressAll(), canStripLegs: () => !walker.person || canStripLegs(walker.person) });          // (money, houses, drinks, what you wear: life.js)
   walker.onPerson = () => dressAll(); if (seated) seated.onPerson = () => dressAll(); dressAll();
+  // A hit on you in a chase: body armour on foot, the armour plating of your own car (gun shop add-ons, life.js).
+  police.hurtFilter = d => game.onFoot ? life.absorb(d) : isHome() ? d * [1, 0.75, 0.55][MOD(settings, 'plating')] : d;
   heist = new Heist({ scene, interior, walker, arsenal, audio, fx: police.fx, shop: k => life.shop(k), toast: (t, s) => hud.toast(t, s), startWanted: stars => startWanted('robbery', stars), hurt: d => hurtPlayer(d), shake: v => { game.shake = Math.max(game.shake, v); } });
   settings.cash = settings.cash || 0;
   gym = new Gym({ scene, interior, walker, audio, toast: (t, s) => hud.toast(t, s), settings, save, shop: k => life.shop(k), trainK: () => life.trainK });
@@ -961,7 +965,7 @@ function roofThings() {
 // The camera is moved before the weapons are, so the crosshair ray is this frame's (not the one before).
 let footCamDone = false;
 function footCamStep(dt, f, still) {
-  footCam.update(dt, camera, walker, { dyaw: still ? 0 : f.dyaw || 0, dpitch: still ? 0 : f.dpitch || 0, zoom: f.zoom || 1, aim: arsenal ? arsenal.aimK : 0 }, { my: f.my || 0 });
+  footCam.update(dt, camera, walker, { dyaw: still ? 0 : f.dyaw || 0, dpitch: still ? 0 : f.dpitch || 0, zoom: f.zoom || 1, aim: arsenal ? arsenal.aimK : 0, scope: !!(arsenal && arsenal.key && WEAPONS[arsenal.key].scope) }, { my: f.my || 0 });
   footCamDone = true;
 }
 // Where the crosshair points: the middle of the screen, or (a mouse without pointer lock) the cursor.
@@ -1517,6 +1521,7 @@ function heistTargets() { return heist && heist.active ? heist.targets() : null;
 // back slowly when nobody is hitting you. With none left you are knocked out.
 function hurtPlayer(d) {
   if (story && story.perk('tough')) d *= 0.66;                                                     // (a Viper: hard as nails)
+  if (!game.chaseOn && life) d = life.absorb(d);                                                     // (body armour from a gun shop; in a chase, police.hurtFilter)
   if (game.chaseOn) { police.health -= d; police.damageFlash = Math.min(1, police.damageFlash + 0.22); police.shake = Math.min(1, police.shake + 0.1); return; }
   game.hp = Math.max(0, (game.hp ?? 100) - d); game.hpT = 0; game.hurtFlash = Math.min(1, (game.hurtFlash || 0) + 0.28);
   if (game.hp <= 0 && !game.ko) knockedOut();
@@ -1798,11 +1803,11 @@ function weaponHud() {
   if (!show) { input.weaponDrawn = false; return; }
   const slots = h.slots.map(s => `<i class="${s.cur ? 'cur' : ''}${s.empty ? ' empty' : ''}" data-w="${s.i}"><kbd>${s.i}</kbd>${s.n.split(' ').pop()}</i>`).join('');
   if (slots !== wh.slots) { wh.slots = slots; $('wpn-slots').innerHTML = slots; }
-  const sig = [h.name, h.mag, h.reserve, h.gren, h.reloading ? 1 : 0, h.melee ? 1 : 0].join('|');
+  const sig = [h.name, h.mag, h.reserve, h.gren, h.reloading ? 1 : 0, h.melee ? 1 : 0, Math.round(settings.armour || 0)].join('|');
   if (sig !== wh.sig) {
     wh.sig = sig; $('wpn-name').textContent = h.name || 'HOLSTERED';
     $('wpn-ammo').textContent = h.name ? (h.melee ? 'BLADE' : h.reloading ? 'RELOADING' : h.mag + ' / ' + h.reserve) : 'FISTS';
-    $('wpn-gren').textContent = 'GRENADES ' + h.gren;
+    $('wpn-gren').textContent = 'GRENADES ' + h.gren + (settings.armour >= 1 ? '  ·  ARMOUR ' + Math.round(settings.armour) : '');
   }
   $('t-aim').classList.toggle('on', arsenal.aimToggle);
   $('wpn-reload').firstElementChild.style.width = (h.reloading ? h.reload * 100 : 0) + '%';
@@ -1906,6 +1911,9 @@ function tickBody(dt) {
     if (foot) footUpdate(dt, raw);
     prof.mark('foot');
     if (life) life.update(dt);
+    // The gun shop's add-ons on your own cars: more power, more grip, more missiles and bombs for a chase. (And the ammunition kept, now and then.)
+    { const home = isHome(); car.powerK = home ? 1 + 0.1 * MOD(settings, 'engine') : 1; car.gripK = home ? 1 + 0.08 * MOD(settings, 'tyres') : 1; police.bonusMissiles = home ? 4 * MOD(settings, 'missiles') : 0; police.bonusBombs = home ? 3 * MOD(settings, 'bombs') : 0; }
+    if ((game.arsT = (game.arsT || 0) + dt) > 6 && arsenal) { game.arsT = 0; const snap = JSON.stringify(arsenal.snapshot()); if (snap !== game.arsSnap) { game.arsSnap = snap; settings.arsenal = JSON.parse(snap); save(); } }
     traffic.patrolMax = game.chaseOn || game.stopOn || game.route || (jail && jail.active) || game.state !== 'free' ? 0 : NET.on ? 3 : 2;      // (police cars on their rounds in the traffic)
     traffic.update(dt, F, sig);
     if (game.chaseOn && police.active && police.result === 'running' && (game.patrolT = (game.patrolT || 0) - dt) <= 0) { game.patrolT = 0.5; joinPatrols(); }

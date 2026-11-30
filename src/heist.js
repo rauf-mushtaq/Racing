@@ -203,10 +203,10 @@ export class Heist {
     }
     // A shop that sells things (the jeweller, the clothing store): at the counter, while nobody is being robbed (no alarm, no violence, no gun out) and
     // someone is there to serve you, the use button opens what is for sale (life.js): that comes first (robbing the till starts with a gun out).
-    const SELLS = { jeweller: 'jewellery', clothes: 'clothes' }[this.type && this.type.kind];
+    const SELLS = { jeweller: 'jewellery', clothes: 'clothes', guns: 'guns' }[this.type && this.type.kind];
     if (SELLS && !this.alarm && !(this.violenceT > 0) && !(this.env.arsenal && this.env.arsenal.drawn)) for (const a of this.actors) {
       if (!a.alive || a.remove || a.state !== 'idle' || !/clerk|owner/.test(a.role)) continue; const d = Math.hypot(a.x - P.x, a.z - P.z);
-      if (d < 3.2) { bd = 0; best = { id: 'buy', type: 'buy', x: a.x, z: a.z, r: 3, label: SELLS === 'jewellery' ? 'BUY JEWELLERY' : 'BUY CLOTHES', shop: SELLS }; }
+      if (d < 3.2) { bd = 0; best = { id: 'buy', type: 'buy', x: a.x, z: a.z, r: 3, label: SELLS === 'jewellery' ? 'BUY JEWELLERY' : SELLS === 'guns' ? 'BUY GUNS AND MORE' : 'BUY CLOTHES', shop: SELLS }; }
     }
     // The manager (when he has his hands up): his key card.
     if (!this.keycard) for (const a of this.actors) if (a.role === 'manager' && a.alive && a.state === 'hands') { const d = Math.hypot(a.x - P.x, a.z - P.z); if (d < 1.9) { bd = d; best = { id: 'keycard', type: 'keycard', label: 'TAKE THE KEY CARD', dur: 1.2, r: 1.9, x: a.x, z: a.z, y: R.oy + 1, state: 'ready', actor: a }; } }

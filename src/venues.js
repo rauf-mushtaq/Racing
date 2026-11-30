@@ -25,6 +25,7 @@ export const VENUE_TYPES = {
   liquor:      { kind: 'liquor',      name: 'LIQUOR STORE',      tier: 2, stars: 1, delay: 10, press: [7, 12], dmg: 4.5, aim: 0.9, blurb: 'A till, the back-office safe, a clerk with a shotgun under the counter', worth: '$3,000 – $7,000' },
   electronics: { kind: 'electronics', name: 'ELECTRONICS STORE', tier: 3, stars: 2, delay: 7, press: [6, 10], dmg: 5.0, aim: 0.95, blurb: 'Phones, laptops and watches in glass cases; a guard; the stockroom safe', worth: '$25,000 – $50,000' },
   exchange:    { kind: 'exchange',    name: 'CASH EXCHANGE',     tier: 3, stars: 2, delay: 6, press: [5, 9], dmg: 5.5, aim: 1.0, blurb: 'Three tellers behind bulletproof glass, gold in the back, two guards', worth: '$25,000 – $45,000' },
+  guns:        { kind: 'guns',        name: 'GUN SHOP',          tier: 2, stars: 2, delay: 6, press: [5, 9], dmg: 5.5, aim: 1.05, blurb: 'Guns, ammunition, grenades, body armour and add-ons for your car, at the counter (or the till and the safe: the owner is armed)', worth: '$4,500 – $8,000' },
   clothes:     { kind: 'clothes',     name: 'CLOTHING STORE',    tier: 2, stars: 1, delay: 10, press: [7, 12], dmg: 4.5, aim: 0.9, blurb: 'Rails of clothes, a wall of hats; caps and glasses for sale at the counter (or the till and the safe)', worth: '$3,500 – $7,000' },
   gallery:     { kind: 'gallery',     name: 'ART GALLERY',       tier: 4, stars: 3, delay: 4, press: [4, 8], dmg: 6.0, aim: 1.05, blurb: 'Eight paintings worth a fortune, sculptures, guards and cameras', worth: '$120,000 – $320,000' },
   museum:   { kind: 'museum',   name: 'MUSEUM',           tier: 5, stars: 4, delay: 0, press: [3, 6], dmg: 7.5, aim: 1.2, blurb: 'Patrols, cameras, lasers', worth: '$315,000' },
@@ -85,7 +86,7 @@ export function venueKindFor(zone, lot, faces) {
   const k = venueKindOf(zone, lot, faces); if (k !== 'shop' && k !== 'jeweller') return k;
   // (a second draw from the lot's corner, so the places that were already there stay put: some stores are pawn shops or pharmacies, some jewellers casinos)
   const h2 = hash3(Math.round(lot.x0), Math.round(lot.z0), 97);
-  if (k === 'shop') return h2 < 0.17 ? 'pawn' : h2 < 0.34 ? 'pharmacy' : h2 < 0.5 ? 'liquor' : h2 < 0.64 ? 'electronics' : h2 < 0.76 ? 'exchange' : h2 < 0.88 ? 'clothes' : 'shop';
+  if (k === 'shop') return h2 < 0.13 ? 'pawn' : h2 < 0.25 ? 'pharmacy' : h2 < 0.36 ? 'liquor' : h2 < 0.46 ? 'electronics' : h2 < 0.55 ? 'exchange' : h2 < 0.66 ? 'clothes' : h2 < 0.86 ? 'guns' : 'shop';          // (a gun shop in about one in five)
   return h2 < 0.25 && Math.min(lot.x1 - lot.x0, lot.z1 - lot.z0) >= 22 ? 'casino' : h2 < 0.5 && Math.min(lot.x1 - lot.x0, lot.z1 - lot.z0) >= 20 ? 'gallery' : 'jeweller';
 }
 function venueKindOf(zone, lot, faces) {
@@ -183,15 +184,15 @@ function buildVenueOf(city, ctx, lot, faces, zone, kind, rnd) {
     G.props.box(sx - 0.2, sz - 0.2, sx + 0.2, sz + 0.2, CURB, CURB + 7.0, 3, col(0.8, 0.8, 0.8)); city.faceSign(ctx, { x0: sx, x1: sx, z0: sz, z1: sz }, f, 4, 0, 0.3, CURB + 5.2, 2.8, 1.4);
     addCollider({ type: 'box', x0: sx - 0.25, x1: sx + 0.25, z0: sz - 0.25, z1: sz + 0.25 }, ctx.colliders); return door;
   }
-  if (kind === 'shop' || kind === 'pawn' || kind === 'pharmacy' || kind === 'liquor' || kind === 'electronics' || kind === 'exchange' || kind === 'clothes') {
+  if (kind === 'shop' || kind === 'pawn' || kind === 'pharmacy' || kind === 'liquor' || kind === 'electronics' || kind === 'exchange' || kind === 'clothes' || kind === 'guns') {
     // (a pawn shop and a pharmacy have the store's front, in their own colours and with their own sign; the same draws from rnd, so the street is unchanged)
     city.buildMass(ctx, b, 'brick', 8.5, faces, rnd, { rect: true });
-    const W = Math.min(along - 3, 11), brand0 = [col(0.1, 0.42, 0.22), col(0.68, 0.12, 0.12), col(0.12, 0.26, 0.6)][(rnd() * 3) | 0], brand = kind === 'pawn' ? col(0.55, 0.4, 0.12) : kind === 'pharmacy' ? col(0.08, 0.5, 0.26) : kind === 'liquor' ? col(0.42, 0.06, 0.1) : kind === 'clothes' ? col(0.06, 0.06, 0.07) : kind === 'electronics' ? col(0.05, 0.3, 0.62) : kind === 'exchange' ? col(0.82, 0.62, 0.08) : brand0;
+    const W = Math.min(along - 3, 11), brand0 = [col(0.1, 0.42, 0.22), col(0.68, 0.12, 0.12), col(0.12, 0.26, 0.6)][(rnd() * 3) | 0], brand = kind === 'pawn' ? col(0.55, 0.4, 0.12) : kind === 'pharmacy' ? col(0.08, 0.5, 0.26) : kind === 'liquor' ? col(0.42, 0.06, 0.1) : kind === 'clothes' ? col(0.06, 0.06, 0.07) : kind === 'guns' ? col(0.45, 0.06, 0.04) : kind === 'electronics' ? col(0.05, 0.3, 0.62) : kind === 'exchange' ? col(0.82, 0.62, 0.08) : brand0;
     city.faceBox(G.props, b, f, -W / 2 - 0.2, W / 2 + 0.2, 0, 0.02, CURB, CURB + 3.2, col(0.2, 0.21, 0.22));                         // the front's dark surround (flat on the wall: the glass and the door stand in front of it)
     for (const s of [-1, 1]) glazing(city, ctx, b, f, s > 0 ? 1.55 : -W / 2 + 0.1, s > 0 ? W / 2 - 0.1 : -1.55, 0.55, 2.95, { room: roomCol(0.9, 0.9, 0.88, 0), riser: col(0.16, 0.17, 0.18), bay: 1.5 });
     city.faceBox(G.props, b, f, -W / 2 - 0.3, W / 2 + 0.3, 0, 0.3, CURB + 3.2, CURB + 3.9, brand);                                // the fascia, in the brand's colour
     city.faceBox(G.props, b, f, -W / 2 - 0.35, W / 2 + 0.35, 0, 1.3, CURB + 3.9, CURB + 3.98, col(0.2, 0.2, 0.21));               // a canopy over the front
-    signOver(city, ctx, b, f, ({ pawn: -28, pharmacy: -29, liquor: -26, electronics: -27, exchange: -31, clothes: -25 })[kind] ?? 5, 3.15, Math.min(7, W * 0.7), 0.82, 0.32);
+    signOver(city, ctx, b, f, ({ pawn: -28, pharmacy: -29, liquor: -26, electronics: -27, exchange: -31, clothes: -25, guns: -24 })[kind] ?? 5, 3.15, Math.min(7, W * 0.7), 0.82, 0.32);
     const door = frontDoor(city, ctx, b, f, kind, { h: 2.6, w: 2.0, clad: col(0.2, 0.21, 0.22), room: roomCol(0.9, 0.9, 0.88, kind === 'pawn' || kind === 'exchange' ? 1 : kind === 'electronics' ? 3 : 0) });
     if (kind === 'pharmacy') for (const s of [-1, 1]) { const t = s * (W / 2 + 0.9); city.faceBox(G.props, b, f, t - 0.5, t + 0.5, 0, 0.12, CURB + 2.7, CURB + 2.9, col(0.2, 1.6, 0.6)); city.faceBox(G.props, b, f, t - 0.1, t + 0.1, 0, 0.12, CURB + 2.3, CURB + 3.3, col(0.2, 1.6, 0.6)); }      // (a green cross each side)
     const [kx, kz] = city.facePt(b, f, W / 2 + 2, 0.8); G.props.box(kx - 0.45, kz - 0.45, kx + 0.45, kz + 0.45, CURB, CURB + 1.3, 3, col(0.8, 0.5, 0.2)); addCollider({ type: 'box', x0: kx - 0.5, x1: kx + 0.5, z0: kz - 0.5, z1: kz + 0.5 }, ctx.colliders);       // a newspaper stand

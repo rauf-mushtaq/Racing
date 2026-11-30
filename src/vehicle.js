@@ -77,7 +77,7 @@ export class Vehicle {
 
   torqueAt(rpm) {
     const x = rpm / this.s.peakRpm;
-    return this.s.Tmax * clamp(1 - 0.35 * (x - 1) * (x - 1) * (x < 1 ? 1.5 : 1.25), 0.35, 1);
+    return this.s.Tmax * (this.powerK || 1) * clamp(1 - 0.35 * (x - 1) * (x - 1) * (x < 1 ? 1.5 : 1.25), 0.35, 1);
   }
   ratio(g) { return g > 0 ? this.s.gears[g - 1] : this.s.rev; }
 
@@ -199,7 +199,7 @@ export class Vehicle {
       const [lz, lx] = s.wheelPos[i], wi = W[i], front = i < 2;
       const N = F[i];
       wi.N = N;
-      const mu = s.mu * wi.surfMu * (arc ? 1.3 : 1);                                              // (easy: grippier tyres)
+      const mu = s.mu * (this.gripK || 1) * wi.surfMu * (arc ? 1.3 : 1);                         // (gripK: sport tyres from a gun shop, main.js)                                              // (easy: grippier tyres)
       // Ackermann: the inside front wheel turns more.
       const di = front ? Math.atan(L * td / (L - lx * td)) : 0;
       const cd = Math.cos(di), sd = Math.sin(di);

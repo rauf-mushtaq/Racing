@@ -149,7 +149,7 @@ const LOOK = {
   museum: ['oak', 'plaster', 'ceiling', { clearcoat: 0.15, cr: 0.4, rough: 0.9 }], gym: ['gymfloor', 'plaster', 'concrete', { clearcoat: 0.05, cr: 0.5, rough: 1 }],
   police: ['epoxy', 'block', 'concrete', { clearcoat: 0.22, cr: 0.3, rough: 0.9 }],
   liquor: ['vinyl', 'plaster', 'ceiling', { clearcoat: 0.12, cr: 0.35, rough: 1 }], electronics: ['epoxy', 'plaster', 'ceiling', { clearcoat: 0.25, cr: 0.3, rough: 0.8 }],
-  exchange: ['terrazzo', 'plaster', 'ceiling', { clearcoat: 0.35, cr: 0.25, rough: 0.7 }], clothes: ['oak', 'plaster', 'ceiling', { clearcoat: 0.15, cr: 0.4, rough: 0.9 }], gallery: ['oak', 'plaster', 'ceiling', { clearcoat: 0.15, cr: 0.4, rough: 0.9 }],
+  exchange: ['terrazzo', 'plaster', 'ceiling', { clearcoat: 0.35, cr: 0.25, rough: 0.7 }], clothes: ['oak', 'plaster', 'ceiling', { clearcoat: 0.15, cr: 0.4, rough: 0.9 }], guns: ['epoxy', 'block', 'ceiling', { clearcoat: 0.2, cr: 0.35, rough: 0.9 }], gallery: ['oak', 'plaster', 'ceiling', { clearcoat: 0.15, cr: 0.4, rough: 0.9 }],
   // The buildings you can walk into to look round (rooms-visit.js).
   // (glow: the light a white ceiling gets back from a bright room, which the room's few lamps, all below it, do not give it)
   office: ['terrazzo', 'plaster', 'ceiling', { clearcoat: 0.35, cr: 0.25, rough: 0.6, glow: 0.45 }], flats: ['oak', 'plaster', 'plaster', { clearcoat: 0.15, cr: 0.4, rough: 0.85, glow: 0.4 }],
