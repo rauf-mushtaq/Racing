@@ -9,7 +9,7 @@ import { poolMaterial, rippleTex } from './water.js';
 import * as THREE from 'three';
 import * as T from './textures.js';
 import { mulberry32, clamp, hash3 } from './util.js';
-import { buildVenue, venueKindFor, addVenue } from './venues.js';
+import { buildVenue, venueKindFor, addVenue, glazing, roomCol } from './venues.js';
 import { placeScans } from './scanlife.js';
 import { GB, rectPoly, chamferRect, roundedRect, circlePoly, scalePoly, offsetPoly, mergeGeoms, ccw, quadToward, tube } from './geom.js';
 import { makeProps } from './props.js';
@@ -1561,6 +1561,7 @@ export class City {
       if (h > 7) G.roof.extrude(offsetPoly(poly, 0.1), CURB + 3.38, CURB + 3.6, 8, 8, trim, 0, false);
       if (faces.length) this.entrance(ctx, b, faces[0], trim, base);
     }
+    if (tower && !ctx.use && !opt.rect && (kind === 'rect' || kind === 'chamfer')) for (const f of faces.slice(0, 2)) this.streetFront(ctx, b, f, kind === 'chamfer' ? 6.5 : 2.5);          // (shops along the street at its foot)
     if (tower && h > 105 && rnd() < 0.55) {
       const tc = clamp(h * 0.08, 6, 14), small = scalePoly(topP, 0.55);                                   // tapered crown and mast
       if (!pad) G.roof.loft(topP, top, small, top + tc, 8, METAL); if (!pad) G.roof.cap(small, top + tc, 8, METAL);
@@ -1636,6 +1637,33 @@ export class City {
     for (let yy = CURB + 2.6; yy < yTop - 0.2; yy += 8) { piece(-0.24, 0.24, -0.35, -0.02, yy, yy + 0.05); }   // stand-offs to the wall
     const ladder = { x: lx + fd[0] * 0.75, z: lz + fd[1] * 0.75, tx: lx - fd[0] * 1.6, tz: lz - fd[1] * 1.6, h: Math.atan2(-fd[0], -fd[1]), lx, lz };
     addRoof({ bx0: b.x0, bx1: b.x1, bz0: b.z0, bz1: b.z1, x0: b.x0 + 1.1, x1: b.x1 - 1.1, z0: b.z0 + 1.1, z1: b.z1 - 1.1, y: top + lift, pad: { x: px, z: pz, r: R, h: Math.atan2(sx, sz) }, hut: { ...hut, door }, ladder });
+  }
+  // The foot of a tower on a street: not a bare wall but a row of shops: stone piers, lit display windows (the inside of a shop behind each, see shopGlass),
+  // a fascia with the shop's name over each, a door in some, and a coloured canvas awning over every other one. Worked out from where the building
+  // stands (hash3), not the city's random numbers, so everything else in the city comes out as it was.
+  streetFront(ctx, b0, f, margin) {
+    const b = { ...b0 }; if (f.dir[0] < 0) b.x0 -= 0.27; else if (f.dir[0] > 0) b.x1 += 0.27; else if (f.dir[1] < 0) b.z0 -= 0.27; else b.z1 += 0.27;          // (in front of the tower's stone plinth)
+    const G = ctx.gb, along = f.dir[0] !== 0 ? b.z1 - b.z0 : b.x1 - b.x0, use = along - 2 * margin; if (use < 8) return;
+    const n = Math.max(1, Math.floor(use / 5.6)), bw = use / n, Y = CURB, hx = Math.round(b.x0), hz = Math.round(b.z0);
+    const pier = new THREE.Color(0.42, 0.41, 0.4).multiplyScalar(0.85 + hash3(hx, hz, 301) * 0.3), fasciaC = [new THREE.Color(0.08, 0.08, 0.09), new THREE.Color(0.85, 0.83, 0.78), new THREE.Color(0.16, 0.22, 0.2)];
+    const AWN = [new THREE.Color(0.55, 0.08, 0.07), new THREE.Color(0.1, 0.3, 0.18), new THREE.Color(0.1, 0.16, 0.34), new THREE.Color(0.82, 0.76, 0.62), new THREE.Color(0.2, 0.2, 0.22)];
+    const ROOM = [[0.92, 0.88, 0.8, 0], [0.86, 0.86, 0.84, 3], [0.95, 0.9, 0.78, 1], [0.9, 0.86, 0.82, 0]];
+    const fb = (gb, t0, t1, o0, o1, y0, y1, c) => this.faceBox(gb, b, f, t0, t1, o0, o1, y0, y1, c);
+    const tL = -along / 2 + margin;
+    fb(G.props, tL - 0.4, tL, 0, 0.32, Y, Y + 4.0, pier);
+    for (let k = 0; k < n; k++) {
+      const h = hash3(hx + k * 7, hz, 311), t0 = tL + k * bw, t1 = t0 + bw - 0.4, tc = (t0 + t1) / 2, rc = ROOM[(h * ROOM.length) | 0];
+      fb(G.props, t1, t1 + 0.4, 0, 0.32, Y, Y + 4.0, pier);                                                             // a pier between the shops
+      glazing(this, ctx, b, f, t0 + 0.12, t1 - 0.12, 0.45, 3.0, { room: roomCol(rc[0], rc[1], rc[2], rc[3]), riser: new THREE.Color(0.2, 0.2, 0.21), bay: 1.7 });
+      if (h < 0.55) { fb(G.props, tc - 0.55, tc + 0.55, 0.04, 0.1, Y, Y + 2.5, new THREE.Color(0.1, 0.1, 0.11)); fb(G.vmetal, tc - 0.03, tc + 0.03, 0.1, 0.16, Y + 0.95, Y + 1.25, new THREE.Color(0.7, 0.72, 0.75)); }   // a door
+      fb(G.props, t0, t1, 0, 0.34, Y + 3.15, Y + 3.95, fasciaC[((h * 17) | 0) % fasciaC.length]);                     // the fascia
+      this.faceSign(ctx, b, f, -1, tc, 0.36, Y + 3.25, Math.min(3.6, (t1 - t0) * 0.7), 0.6);
+      if ((k + ((hash3(hx, hz, 313) * 2) | 0)) % 2 === 0) {                                                             // an awning: the canvas and its hanging edge
+        const ac = AWN[((h * 31) | 0) % AWN.length];
+        fb(G.props, t0 + 0.1, t1 - 0.1, 0.34, 1.6, Y + 3.02, Y + 3.1, ac); fb(G.props, t0 + 0.1, t1 - 0.1, 1.55, 1.62, Y + 2.72, Y + 3.1, ac);
+        fb(G.props, t0 + 0.1, t0 + 0.16, 0.34, 1.6, Y + 2.85, Y + 3.1, ac); fb(G.props, t1 - 0.16, t1 - 0.1, 0.34, 1.6, Y + 2.85, Y + 3.1, ac);
+      }
+    }
   }
   // A front door in the middle bay of a street face (the bays are 4 m wide from the corners): a door of two dark leaves set back in a stone surround,
   // a step, and a flat canopy over it.
