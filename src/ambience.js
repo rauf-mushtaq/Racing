@@ -65,6 +65,7 @@ export class Ambience {
     this.out.gain.setTargetAtTime(level * 0.9, t, 0.5);
     if (level <= 0.01) return;
     const W = E.where(), tod = E.tod(), night = tod === 'night', dusk = tod === 'dusk', T = this.timers;
+    if (!Number.isFinite(W.height)) W.height = 0; if (!Number.isFinite(W.coast)) W.coast = 1e4; if (!Number.isFinite(W.people)) W.people = 0; if (!Number.isFinite(dt)) return;          // (a bad number is never passed to the sound)
     const green = W.zone === 'sub' || W.zone === 'low' || W.zone === 'out' ? 1 : W.zone === 'mid' ? 0.55 : 0.3;            // (more birds away from downtown)
     // The crowd: louder with more people about (and a few voices higher up in it).
     const crowd = Math.min(1, W.people / 14);

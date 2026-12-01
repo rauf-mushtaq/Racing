@@ -1921,8 +1921,11 @@ function tickBody(dt) {
     if (foot) footUpdate(dt, raw);
     prof.mark('foot');
     if (life) life.update(dt);
-    if (radio) radio.update(game.state === 'free' && (!game.onFoot || game.craft) && !(interior && interior.active) && !(game.chaseOn && chaseMusic && chaseMusic.active) ? 1 : 0);          // (the radio in anything you drive; the chase music takes over when there is some)
-    if (ambience) ambience.update(dt);
+    // (the sound never stops the game: anything going wrong in it is reported once and the frame carries on)
+    try {
+      if (radio) radio.update(game.state === 'free' && (!game.onFoot || game.craft) && !(interior && interior.active) && !(game.chaseOn && chaseMusic && chaseMusic.active) ? 1 : 0);          // (the radio in anything you drive; the chase music takes over when there is some)
+      if (ambience) ambience.update(dt);
+    } catch (e) { if (!game.soundErr) { game.soundErr = true; console.warn('sound: ' + (e && e.message)); } }
     // The gun shop's add-ons on your own cars: more power, more grip, more missiles and bombs for a chase. (And the ammunition kept, now and then.)
     { const home = isHome(); car.powerK = home ? 1 + 0.1 * MOD(settings, 'engine') : 1; car.gripK = home ? 1 + 0.08 * MOD(settings, 'tyres') : 1; police.bonusMissiles = home ? 4 * MOD(settings, 'missiles') : 0; police.bonusBombs = home ? 3 * MOD(settings, 'bombs') : 0; }
     if ((game.arsT = (game.arsT || 0) + dt) > 6 && arsenal) { game.arsT = 0; const snap = JSON.stringify(arsenal.snapshot()); if (snap !== game.arsSnap) { game.arsSnap = snap; settings.arsenal = JSON.parse(snap); save(); } }

@@ -54,6 +54,7 @@ export class AudioEngine {
     if (!this.ctx) return;
     const t = this.ctx.currentTime, on = active ? 1 : 0;
     const rpm = car.rpm, thr = car.throttle, spd = car.speed;
+    if (!Number.isFinite(rpm + thr + spd + (car.slipR || 0) + (car.slipF || 0))) return;          // (a bad number is never passed to the sound)
     const f = rpm / 60 * 6 / 4; // V12 firing rate, an octave down to sit nicely
     for (const { o, mult } of this.oscs) o.frequency.setTargetAtTime(f * mult, t, 0.03);
     this.eFilt.frequency.setTargetAtTime(400 + thr * 1800 + rpm * 0.18, t, 0.05);
