@@ -2,6 +2,8 @@
 import * as THREE from 'three';
 import { Mocap } from './mocap.js';
 import { Life, housePrice, MOD } from './life.js';
+import { Radio } from './radio.js';
+import { Ambience } from './ambience.js';
 import { dress, canStripLegs } from './wear.js';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
@@ -21,7 +23,7 @@ import { DOFPass } from './dof.js';
 import { GRIME } from './paintfx.js';
 import { tickScans } from './scanlife.js';
 import { City, SP, N, EDGE, laneOffset, queryColliders, signalState, breakProp, WETNESS, FACADE } from './city.js';
-import { groundAt, ROADS, BUNKERS, AIRFIELD, WORLD_LIM, isWater, SEA_Y } from './world.js';
+import { groundAt, ROADS, BUNKERS, AIRFIELD, WORLD_LIM, isWater, SEA_Y, coastX } from './world.js';
 import { blockRect, HELIPAD_BLOCK, hw } from './grid.js';
 import { ROOFS, roofAt, ladderNear, wayDown, streetSpot, clampRoof } from './roofs.js';
 import { inWater } from './rivercourse.js';
@@ -275,7 +277,7 @@ addEventListener('resize', resize);
 // World
 // ---------------------------------------------------------------------------
 const extraMats = [];
-let story = null, life = null, rides = null, gym, visit = null, dealer = null, stop = null, jail = null, brawl = null, motes = null, birds = null, heist = null, interior = null, melee = null, bigmap = null, heli = null, seated = null, grass = null, river = null, landmarks = null, buskers = null, structures, towns, sky, city, terrain, traffic, carMesh, heroMesh, gtMesh, police, fx, gates, hud, csm = null, probe = null, walker = null, arsenal = null, officers = null, footCam = null, debris = null, worldFx = null, peds = null, beams = null, rain = null;
+let story = null, life = null, radio = null, ambience = null, rides = null, gym, visit = null, dealer = null, stop = null, jail = null, brawl = null, motes = null, birds = null, heist = null, interior = null, melee = null, bigmap = null, heli = null, seated = null, grass = null, river = null, landmarks = null, buskers = null, structures, towns, sky, city, terrain, traffic, carMesh, heroMesh, gtMesh, police, fx, gates, hud, csm = null, probe = null, walker = null, arsenal = null, officers = null, footCam = null, debris = null, worldFx = null, peds = null, beams = null, rain = null;
 const car = new Vehicle();
 const input = new Input();
 const driver = new Driver();
@@ -359,6 +361,13 @@ async function build() {
   interior = new Interior({ scene, camera, renderer, walker, audio, get hud() { return hud; }, shadows: Q.shadows ? (Q.shadow >= 2048 ? 2 : 1) : 0 });
   life = new Life({ settings, save, toast: (t, s) => hud.toast(t, s), audio, get gym() { return gym; }, get arsenal() { return arsenal; }, saveArsenal: () => { settings.arsenal = arsenal.snapshot(); save(); }, dress: () => dressAll(), canStripLegs: () => !walker.person || canStripLegs(walker.person) });          // (money, houses, drinks, what you wear: life.js)
   walker.onPerson = () => dressAll(); if (seated) seated.onPerson = () => dressAll(); dressAll();
+  // The car radio (radio.js) and the sounds of the city (ambience.js).
+  radio = new Radio(audio); radio.tune(settings.radio ?? 0);
+  ambience = new Ambience(audio, {
+    tod: () => TOD.night ? 'night' : TOD.lampsOn ? 'dusk' : 'day', inside: () => !!(interior && interior.active), inCar: () => !game.onFoot || !!game.craft, chase: () => !!game.chaseOn,
+    where: () => { const p = who(), x = p.x, z = p.z, d = Math.max(Math.abs(x), Math.abs(z)); let n = 0; for (const q of peds.list) if (q.state !== 'away' && (q.x - x) ** 2 + (q.z - z) ** 2 < 900) n++;
+      return { x, z, coast: Math.max(0, x - coastX(z)), zone: d < 520 ? 'down' : d < 1000 ? 'mid' : d < 1500 ? 'low' : d < 2100 ? 'sub' : 'out', people: n, height: Math.max(0, (p.y ?? groundAt(x, z).y) - groundAt(x, z).y) }; },
+  });
   // A hit on you in a chase: body armour on foot, the armour plating of your own car (gun shop add-ons, life.js).
   police.hurtFilter = d => game.onFoot ? life.absorb(d) : isHome() ? d * [1, 0.75, 0.55][MOD(settings, 'plating')] : d;
   heist = new Heist({ scene, interior, walker, arsenal, audio, fx: police.fx, shop: k => life.shop(k), toast: (t, s) => hud.toast(t, s), startWanted: stars => startWanted('robbery', stars), hurt: d => hurtPlayer(d), shake: v => { game.shake = Math.max(game.shake, v); } });
@@ -1158,6 +1167,7 @@ function toggleMap() {
 const _mf = { x: 0, z: 0, h: 0 };
 function mapFocus() { if (game.craft) return game.craft; if (!game.onFoot) return car; _mf.x = walker.x; _mf.z = walker.z; _mf.h = footCam.yaw; return _mf; }
 input.on('map', toggleMap);
+input.on('radio', () => { if (!radio) return; audio.init(); const n = radio.next(); settings.radio = radio.station; save(); hud.toast('♪ ' + n, 1.4); });
 $('map-btn').addEventListener('click', e => { e.stopPropagation(); toggleMap(); });
 $('bm-close').addEventListener('click', toggleMap);
 
@@ -1911,6 +1921,8 @@ function tickBody(dt) {
     if (foot) footUpdate(dt, raw);
     prof.mark('foot');
     if (life) life.update(dt);
+    if (radio) radio.update(game.state === 'free' && (!game.onFoot || game.craft) && !(interior && interior.active) && !(game.chaseOn && chaseMusic && chaseMusic.active) ? 1 : 0);          // (the radio in anything you drive; the chase music takes over when there is some)
+    if (ambience) ambience.update(dt);
     // The gun shop's add-ons on your own cars: more power, more grip, more missiles and bombs for a chase. (And the ammunition kept, now and then.)
     { const home = isHome(); car.powerK = home ? 1 + 0.1 * MOD(settings, 'engine') : 1; car.gripK = home ? 1 + 0.08 * MOD(settings, 'tyres') : 1; police.bonusMissiles = home ? 4 * MOD(settings, 'missiles') : 0; police.bonusBombs = home ? 3 * MOD(settings, 'bombs') : 0; }
     if ((game.arsT = (game.arsT || 0) + dt) > 6 && arsenal) { game.arsT = 0; const snap = JSON.stringify(arsenal.snapshot()); if (snap !== game.arsSnap) { game.arsSnap = snap; settings.arsenal = JSON.parse(snap); save(); } }

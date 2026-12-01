@@ -428,6 +428,15 @@ function handTo(B, side, x, y, z, px = 0, py = -1, pz = -0.2, torsoFrame = false
   if (k >= 0.999) B['wrist' + side].rotation.set(-0.1, 0, 0);
 }
 
+// ---- A phone in hand (peds.js): filming something (held up in front of the face in both hands), on a call (at the right ear), or texting (low in
+// front, the head down). Over whatever the arms were doing; k blends it in.
+export function phonePose(B, mode, k = 1) {
+  if (k <= 0.001) return;
+  if (mode === 3) { handTo(B, 'L', -0.07, 0.55, 0.3, 0.3, -1, -0.2, false, k); handTo(B, 'R', 0.07, 0.55, 0.3, 0.3, -1, -0.2, false, k); B.head.rotation.x += -0.05 * k; }
+  else if (mode === 1) { handTo(B, 'L', -0.11, 0.64, 0.04, 0.5, -1, 0.2, false, k); B.head.rotation.z += 0.12 * k; }
+  else if (mode === 2) { handTo(B, 'L', -0.05, 0.3, 0.26, 0.3, -1, -0.2, false, k); handTo(B, 'R', 0.05, 0.3, 0.26, 0.3, -1, -0.2, false, k); B.head.rotation.x += 0.45 * k; }
+}
+
 // ---- Getting out: of a car, a helicopter or a plane, off the motorbike -----------------------------------------------------------------------
 // The whole stick figure for one moment of climbing out (walker.js moves the figure as a whole: round to face the door, then up and out over the feet).
 // e: { kind ('car' | 'bike' | 'heli' | 'plane'), a (0..1: turned to the door, the legs swung out over the sill and the feet put down; on the bike, the
