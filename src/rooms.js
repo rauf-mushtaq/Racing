@@ -6,6 +6,7 @@ import { C, leafGeom, plant, plantMesh, LEAF_GREENS } from './interior.js';
 export { leafGeom, plant, plantMesh, LEAF_GREENS };
 import { mergeGeoms } from './geom.js';
 import { VISIT_PLANS, sofa, rug, pendant, tree } from './rooms-visit.js';
+import { SHOP_PLANS } from './rooms-shops.js';
 
 export const glassBox = (R, x0, z0, x1, z1, y0, y1) => {
   const m = new THREE.Mesh(new THREE.BoxGeometry(x1 - x0, y1 - y0, z1 - z0), R.mats.glass); m.position.set(R.ox + (x0 + x1) / 2, R.oy + (y0 + y1) / 2, R.oz + (z0 + z1) / 2); m.renderOrder = 3; R.loose.push(m); return m;
@@ -1008,7 +1009,7 @@ PLANS.police = function (R, v, rnd) {
   for (const x of [-4.5, 0, 4.5]) R.panel(x, 2.4, 1.6, 0.3, H, C(0xfff6e8), 3); for (const x of [-5, 0, 5]) R.panel(x, 7.2, 1.2, 0.25, H, C(0xf2f6ff), 2.6);
   R.light(0, 2.8, 2.4, 1.1); R.light(-4, 2.9, 7.2, 0.75); R.light(4, 2.9, 7.2, 0.75, 0xeef2ff); R.light(-2, 2.9, 10.6, 0.7);
 };
-Object.assign(PLANS, VISIT_PLANS);                                                       // (the buildings you walk into to look round: rooms-visit.js)
+Object.assign(PLANS, VISIT_PLANS, SHOP_PLANS);                                                       // (the buildings you walk into to look round: rooms-visit.js)
 export function planFor(kind) {
   const f = PLANS[kind];
   return (R, v) => { const s = (v.seed ?? 1) >>> 0; let a = s + 0x6D2B79F5; const rnd = () => { a = (a + 0x6D2B79F5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; f(R, v, rnd); plantMesh(R); };

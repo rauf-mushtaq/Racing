@@ -42,12 +42,25 @@ export const VENUE_TYPES = {
   store:     { kind: 'store',     name: 'THE STORE',           visit: true, tier: 0, stars: 0, blurb: 'A department store and supermarket' },
   hotel:     { kind: 'hotel',     name: 'THE HOTEL',           visit: true, tier: 0, stars: 0, blurb: 'A grand lobby and its galleries' },
   cinema:    { kind: 'cinema',    name: 'THE CINEMA',          visit: true, tier: 0, stars: 0, blurb: 'The big screen' },
+  // The small businesses, each what its sign says (rooms-shops.js; city.js records the sign: bld.sign).
+  diner:     { kind: 'diner',     name: 'THE DINER',           visit: true, tier: 0, stars: 0, blurb: 'Booths, a counter and the kitchen' },
+  cafe:      { kind: 'cafe',      name: 'THE CAFÉ',            visit: true, tier: 0, stars: 0, blurb: 'Coffee and cake' },
+  laundry:   { kind: 'laundry',   name: 'THE LAUNDERETTE',     visit: true, tier: 0, stars: 0, blurb: 'Washers, dryers, a long wait' },
+  bowling:   { kind: 'bowling',   name: 'THE BOWLING ALLEY',   visit: true, tier: 0, stars: 0, blurb: 'Eight lanes, the shoe counter, a snack bar' },
+  garage:    { kind: 'garage',    name: 'THE GARAGE',          visit: true, tier: 0, stars: 0, blurb: 'Two bays, a wall of tyres, the parts counter' },
+  motel:     { kind: 'motel',     name: 'THE MOTEL',           visit: true, tier: 0, stars: 0, blurb: 'Reception: rooms by the night or the week' },
   church:    { kind: 'church',    name: 'THE CATHEDRAL',       visit: true, tier: 0, stars: 0, blurb: 'The nave and the high altar' },
   warehouse: { kind: 'warehouse', name: 'THE WAREHOUSE',       visit: true, tier: 0, stars: 0, blurb: 'Racking, pallets and forklifts' },
 };
 // Which kind of room is behind the walls of a building, from what the city knows of it (city.js tags its colliders with `bld`).
+// Which kind of inside an ordinary shop's sign makes (its cell in the sign atlas: textures.js SIGN_NAMES), or null.
+const SIGN_KIND = ['diner', 'diner', 'motel', 'cafe', 'diner', 'cafe', 'garage', 'garage', 'diner', 'laundry', 'diner', 'bowling', null, 'gym', 'cafe', 'garage'];
+export const shopKindOfSign = n => SIGN_KIND[n] || null;
 export function insideKindFor(c) {
   const use = c && c.bld && c.bld.use;
+  // An ordinary shop (not one of the places built to be robbed, which are tagged venue): what its sign says it is, a diner, a café, a launderette...
+  // (It used to be taken for a convenience store, whatever its sign said, and every one had the same inside.)
+  if (use === 'shop' && c.bld.venue === false) return (c.bld.sign != null && shopKindOfSign(c.bld.sign)) || 'store';
   if (use && VENUE_TYPES[use]) return use;
   return { glass: 'office', modern: 'office', civic: 'office', apt: 'flats', brick: 'flats', shop: 'store', house: 'home' }[use] || 'warehouse';
 }
