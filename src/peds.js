@@ -3,7 +3,7 @@
 // on the same skeleton and animation as the player's character. A car that hits one knocks it over; that is a crime.
 import * as THREE from 'three';
 import { blobTex } from './textures.js';
-import { bodyParts, buildRig, animate, SKINS, HAIRS } from './person.js';
+import { bodyParts, buildRig, animate, SKINS, HAIRS, phonePose } from './person.js';
 import { figureMaterials } from './figure.js';
 import { N, SP, blockRect } from './city.js';
 import { NET, EDGES as NE, NODES as NN, nearestRoad } from './roadnet.js';
@@ -61,6 +61,8 @@ function clapArms(B, t) {
   B.shoulderL.rotation.x = -(0.95 + c); B.shoulderR.rotation.x = -(0.95 - c); B.shoulderL.rotation.z = -0.2 + c * 0.4; B.shoulderR.rotation.z = 0.2 - c * 0.4; B.elbowL.rotation.x = -1.75; B.elbowR.rotation.x = -1.75;
 }
 
+const _pa = new THREE.Vector3(), _pb = new THREE.Vector3(), _pq = new THREE.Quaternion(), _pe = new THREE.Euler(), _ps = new THREE.Vector3(1, 1, 1);
+function phoneMode(p) { return p.state === 'film' ? 3 : p.phone === 1 && p.state === 'idle' ? 1 : p.phone === 2 && p.state === 'walk' ? 2 : 0; }
 export class Peds {
   constructor(scene, count, shadows) {
     this.scene = scene; this.count = count; this.rnd = mulberry32(2025); this.list = []; this.onHit = null; this.onProvoke = null;
@@ -83,6 +85,10 @@ export class Peds {
       this.blobs.count = 0; this.blobs.frustumCulled = false; this.blobs.renderOrder = 1; scene.add(this.blobs); this.bm = new THREE.Matrix4(); this.bq = new THREE.Quaternion(); this.bs = new THREE.Vector3(); this.bv = new THREE.Vector3(); }
     this.vis = []; this.slotOwner = new Array(count).fill(-1); this.tmpC = new THREE.Color(); this.m = new THREE.Matrix4(); this.mir = new THREE.Matrix4().makeScale(-1, 1, 1);
     this.zero = new THREE.Matrix4().makeScale(0, 0, 0);
+    // Phones in people's hands (filming you, on a call, texting): one instanced mesh, a dark slab with a lit screen on one side.
+    { const g = new THREE.BoxGeometry(0.072, 0.15, 0.009), sc = new THREE.Color(0.55, 0.75, 1.3), cols = []; const n = g.attributes.position.count;
+      for (let i = 0; i < n; i++) { const z = g.attributes.normal.getZ(i); const c = z < -0.5 ? sc : new THREE.Color(0.03, 0.03, 0.035); cols.push(c.r, c.g, c.b); } g.setAttribute('color', new THREE.Float32BufferAttribute(cols, 3));
+      this.phones = new THREE.InstancedMesh(g, new THREE.MeshBasicMaterial({ vertexColors: true }), 48); this.phones.count = 0; this.phones.frustumCulled = false; scene.add(this.phones); this.nPhone = 0; this.pm = new THREE.Matrix4(); }
     this.real = { slots: [], started: false }; this.realScale = 1; this.shadows = shadows; this.frame = 0;
   }
   // Real people, one at a time (each costs a model to clone and some textures to upload, so they are spread out in time).
@@ -130,6 +136,14 @@ export class Peds {
       const bk = p.kind === 'bruiser' ? 1 : 0; free.person.setBulk(bk); free.person.root.scale.set(0.01 * p.hs, 0.01 * p.hs * (1 + (BRUISER.h - 1) * bk), 0.01 * p.hs);
     }
   }
+  // A phone where the hands are (after the pose): held up facing what is being filmed, at the ear, or low in front.
+  putPhone(B, p, mode) {
+    if (!mode || this.nPhone >= 48) return; B.root.updateMatrixWorld(true);
+    B.wristL.getWorldPosition(_pa); if (mode !== 1) { B.wristR.getWorldPosition(_pb); _pa.lerp(_pb, 0.5); }
+    const f = mode === 3 ? 0.09 : mode === 1 ? 0.0 : 0.07; _pa.x += Math.sin(p.h) * f; _pa.z += Math.cos(p.h) * f; _pa.y += mode === 3 ? 0.085 : mode === 2 ? 0.04 : 0.03;          // (the real hands sit a little above the stick figure's wrists)
+    _pe.set(mode === 2 ? -1.0 : mode === 1 ? 0 : -0.15, p.h + (mode === 1 ? Math.PI / 2 : 0), 0, 'YXZ'); _pq.setFromEuler(_pe);
+    this.phones.setMatrixAt(this.nPhone++, this.pm.compose(_pa, _pq, _ps));
+  }
   poseReal(camera, dt) {
     const cx = camera.position.x, cz = camera.position.z;
     for (const sl of this.real.slots) {
@@ -171,9 +185,11 @@ export class Peds {
       }
       const sp = Math.min(p.speed, 5.5), lie = p.lie || 0, d2 = (p.x - cx) ** 2 + (p.z - cz) ** 2;
       p.mphase = (p.mphase ?? p.phase / 6.283) + sp * dt / Mocap.strideAt(Math.max(sp, 0.7));
-      if (lie > 0.01 || p.clap) { animate(B, { down: lie, t: p.t, speed: 0 }); if (p.clap) clapArms(B, p.t); } else B.root.rotation.x = 0;
+      const pm = lie > 0.01 ? 0 : phoneMode(p); p.pk = damp(p.pk || 0, pm ? 1 : 0, 6, dt); if (pm) p.pmode = pm;
+      if (lie > 0.01 || p.clap || p.pk > 0.01) { animate(B, { down: lie, t: p.t, speed: 0 }); if (p.clap) clapArms(B, p.t); if (p.pk > 0.01) phonePose(B, p.pmode, p.pk); } else B.root.rotation.x = 0;
       sl.person.faceOn = d2 < 450;
-      sl.person.poseMocap(B, { speed: sp, phase: p.mphase, t: p.t, pLegs: Math.min(1, lie * 3), pUpper: p.clap ? 1 : Math.min(1, lie * 3) });
+      sl.person.poseMocap(B, { speed: sp, phase: p.mphase, t: p.t, pLegs: Math.min(1, lie * 3), pUpper: p.clap ? 1 : Math.max(Math.min(1, lie * 3), p.pk || 0) });
+      if (p.pk > 0.5) { B.root.position.set(p.x, p.y + lie * 0.13, p.z); B.root.rotation.y = p.h; this.putPhone(B, p, p.pmode); }
       sl.person.updateFace(dt);
       B.root.position.set(p.x, p.y + lie * 0.13, p.z); B.root.rotation.y = p.h;
     }
@@ -191,6 +207,7 @@ export class Peds {
       const dist = Math.hypot(x - focus.x, z - focus.z); if (dist < (initial ? 12 : 55) || dist > 150) continue;
       if (!initial && camera) { const dx = x - camera.position.x, dz = z - camera.position.z; const f = camera.getWorldDirection(this.tmpV || (this.tmpV = new THREE.Vector3())); if ((dx * f.x + dz * f.z) / (Math.hypot(dx, dz) || 1) > 0.6 && dist < 110) continue; }
       Object.assign(p, { dead: false, rag: false, cowering: false, i, j, d, s, dir: rnd() < 0.5 ? 1 : -1, x, z, h: Math.atan2(tx, tz), state: 'walk', idleT: 0, panic: 0, downT: 0, vx: 0, vz: 0, vy: 0, y: groundAt(x, z).y, phase: rnd() * 6.28, speedBase: 1.0 + rnd() * 0.55, speed: 0, t: rnd() * 20, look: 0, hit: false, lie: 0, ring });
+      p.phone = Math.random() < 0.12 ? 2 : 0; p.pk = 0;                                       // (some walk along looking at their phones: Math.random, so the street's own numbers are left as they were)
       p.colors = [SHIRTS[(rnd() * SHIRTS.length) | 0], PANTS[(rnd() * PANTS.length) | 0], SHOES[(rnd() * SHOES.length) | 0], SKINS[(rnd() * SKINS.length) | 0], HAIRS[(rnd() * HAIRS.length) | 0]];
       const ra = rnd(); p.kind = ra < ARCH.bruiser ? 'bruiser' : ra < ARCH.bruiser + ARCH.armed ? 'armed' : 'civ'; p.grudge = false;
       if (p.kind === 'bruiser') p.colors[0] = BRUISER_SHIRTS[(rnd() * BRUISER_SHIRTS.length) | 0];
@@ -217,6 +234,8 @@ export class Peds {
       if (fight && p.kind === 'armed' && p.state !== 'watch' && dx * dx + dz * dz < 18 * 18 && Math.random() < 0.5 && this.provoke(p, {})) continue;
       if (p.state === 'watch') { this.relink(p); p.spot = null; p.clap = 0; p.state = 'panic'; p.panic = secs * (0.7 + this.rnd() * 0.6); p.dir = 1; continue; }     // (the audience scatters)
       if (!p.ring) continue;
+      // (not everyone runs: some way off get their phones out and film it, as people do; not for gunfire, unless they are far off)
+      { const d = Math.sqrt(dx * dx + dz * dz); if (d > 8 && d < 35 && Math.random() < (fight ? (d > 26 ? 0.15 : 0) : 0.42)) { p.state = 'film'; p.filmT = 4 + Math.random() * 5; p.fx = x; p.fz = z; continue; } }
       p.state = 'panic'; p.panic = secs * (0.7 + this.rnd() * 0.6); const [, , tx, tz] = ringAt(p.ring, p.s); p.dir = (tx * dx + tz * dz) >= 0 ? 1 : -1;
       if (fight && p.real && Moves.ready && this.rnd() < 0.6) { p.state = 'cower'; p.cowering = false; }          // (a shot nearby: a real person near you ducks, arms over the head, before running)
     }
@@ -276,8 +295,13 @@ export class Peds {
         if (p.downT <= 0) { p.state = 'panic'; p.panic = 4; p.lie = 0; this.relink(p); if (p.grudge) { p.grudge = false; if (this.provoke(p, { car: true })) continue; } }
       } else {
         let spd = 0;
-        if (p.state === 'walk') { spd = p.speedBase; p.idleT -= dt; if (rnd() < dt * 0.025) { p.state = 'idle'; p.idleT = 2 + rnd() * 6; } }
-        else if (p.state === 'idle') { p.idleT -= dt; if (p.idleT <= 0) p.state = 'walk'; }
+        if (p.state === 'walk') { spd = p.speedBase * (p.phone === 2 ? 0.75 : 1); p.idleT -= dt; if (rnd() < dt * 0.025) { p.state = 'idle'; p.idleT = 2 + rnd() * 6; if (p.phone !== 2) p.phone = Math.random() < 0.35 ? 1 : 0; if (p.phone === 1) p.idleT += 4; } }
+        else if (p.state === 'idle') { p.idleT -= dt; if (p.idleT <= 0) { p.state = 'walk'; if (p.phone === 1) p.phone = 0; } }
+        else if (p.state === 'film') {                                                 // filming you on a phone: turned to it, still; off when it is over (or you come at them)
+          p.filmT -= dt; const th = Math.atan2(p.fx - p.x, p.fz - p.z); p.h += wrapAngle(th - p.h) * Math.min(1, dt * 5);
+          if (focus.onFoot && (focus.x - p.x) ** 2 + (focus.z - p.z) ** 2 < 16) { p.state = 'panic'; p.panic = 4; } else if (p.filmT <= 0) p.state = 'walk';
+          p.speed = damp(p.speed, 0, 8, dt); p.t += 0; p.look = 0; continue;
+        }
         else if (p.state === 'panic') { spd = 3.9; p.panic -= dt; if (p.panic <= 0) p.state = 'walk'; }
         // Someone (you) in the way: wait.
         if (spd > 0 && focus.onFoot) { const dx = focus.x - p.x, dz = focus.z - p.z; if (dx * dx + dz * dz < 2.4) spd *= 0.15; }
@@ -310,7 +334,7 @@ export class Peds {
       if (d2 > 36 && (dx * f.x + dz * f.z) < -0.25 * Math.sqrt(d2) - 2) continue;         // behind the camera
       this.vis.push(p);
     }
-    this.frame++;
+    this.frame++; this.nPhone = 0;
     if (this.real.slots.length) { this.bindReal(camera); this.poseReal(camera, dt); }
     { let nb = 0; const UP = _up;
       for (const p of this.vis) { if (nb >= this.count) break; const lie = p.lie || 0; this.bq.setFromAxisAngle(UP, p.h || 0); this.bs.set(0.8 + lie * 0.35, 1, 0.8 + lie * 1.2); this.bv.set(p.x, (p.y || 0) + 0.03, p.z); this.bm.compose(this.bv, this.bq, this.bs); this.blobs.setMatrixAt(nb++, this.bm); }
@@ -321,6 +345,7 @@ export class Peds {
       const p = inst[s];
       animate(B, { phase: p.phase += p.speed * dt / (p.state === 'panic' ? 2.2 : 1.4) * 6.283, speed: p.speed, run: p.state === 'panic' ? 0.55 : 0.0, t: p.t, down: p.lie, look: p.look });
       if (p.clap) clapArms(B, p.t);
+      const pm = (p.lie || 0) > 0.01 ? 0 : phoneMode(p); if (pm) phonePose(B, pm, 1);
       const bk = p.kind === 'bruiser'; B.root.scale.set(bk ? BRUISER.w : 1, bk ? BRUISER.h : 1, bk ? BRUISER.w : 1);
       B.root.position.set(p.x, p.y + p.lie * 0.13, p.z); B.root.rotation.y = p.h; B.root.updateMatrixWorld(true);
       for (const K of this.kinds) {
@@ -328,7 +353,9 @@ export class Peds {
         for (let b = 0; b < nb; b++) K.mesh.setMatrixAt(s * nb + b, K.bones[b].matrixWorld);
       }
       if (this.slotOwner[s] !== p) { this.slotOwner[s] = p; this.dye(s, p); }
+      if (pm && (p.x - camera.position.x) ** 2 + (p.z - camera.position.z) ** 2 < 60 * 60) this.putPhone(B, p, pm);
     }
+    this.phones.count = this.nPhone; this.phones.instanceMatrix.needsUpdate = true;
     for (const K of this.kinds) { K.mesh.count = n * K.bones.length; K.mesh.instanceMatrix.needsUpdate = true; if (this.recolor && K.mesh.instanceColor) K.mesh.instanceColor.needsUpdate = true; }
     if (this.recolor) this.recolor = false;
   }

@@ -170,6 +170,7 @@ export class Walker {
     if (!this.active) return;
     if (this.body && this.body.ragOn) { this.ragUpdate(dt); return; }
     if (this.out) { this.outStep(dt); return; }
+    if (!Number.isFinite(this.y) || !Number.isFinite(this.vy)) { this.y = this.gnd(this.x, this.z).y; this.vy = 0; this.grounded = true; }          // (never left at a height that is not a number)
     this.t += dt; this.px = this.x; this.pz = this.z;
     if (this.hop > 0) { this.hop -= dt; if (this.grounded) this.hop = 0; else f = NOMOVE; }         // (hopping down out of a cabin: no steering in the air)
     const knocked = this.downT > 0; if (knocked) this.downT -= dt;

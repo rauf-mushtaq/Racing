@@ -118,7 +118,7 @@ function venueKindOf(zone, lot, faces) {
 const col = (r, g, b) => new THREE.Color(r, g, b);
 // The colour of the room behind a glass front, with the kind of room in it (city.js shopGlass reads it from the hundredths of the red): 0 a shop with
 // shelves of goods, 1 a jeweller with lit cases, 2 a gym with mirrors and machines, 3 an office or a front desk.
-const roomCol = (r, g, b, style) => new THREE.Color(Math.round(r * 100) / 100 + style * 0.0025, g, b);
+export const roomCol = (r, g, b, style) => new THREE.Color(Math.round(r * 100) / 100 + style * 0.0025, g, b);
 // A front door in a building's face, and the place registered at the pavement in front of it. The door sits back in a portal (the jambs and the head stand
 // out from the wall, in the front's cladding): a pair of glass leaves in a slim metal frame (vmetal: real brushed aluminium, or brass, that reflects
 // the street), each with a kick plate and a push bar on stand-offs, a threshold, and through the glass (vglass, city.js) the lit inside of the place.
@@ -140,7 +140,7 @@ function frontDoor(city, ctx, b, f, kind, o = {}) {
 }
 // A display window (or a run of shop-front glazing) from t0 to t1, y0 to y1 above the pavement: glass in a slim frame, with mullions every `bay` metres,
 // standing a little out from the wall, the lit inside behind it.
-function glazing(city, ctx, b, f, t0, t1, y0, y1, o = {}) {
+export function glazing(city, ctx, b, f, t0, t1, y0, y1, o = {}) {
   const G = ctx.gb, metal = o.metal || col(0.66, 0.68, 0.71), room = o.room || roomCol(0.82, 0.8, 0.76, 3), bay = o.bay || 1.6, Y = CURB, fr = o.frame ?? 0.06;
   const fb = (gb, a0, a1, o0, o1, ya, yb, c) => city.faceBox(gb, b, f, a0, a1, o0, o1, ya, yb, c);
   fb(G.vglass, t0, t1, 0.03, 0.05, Y + y0, Y + y1, room);
