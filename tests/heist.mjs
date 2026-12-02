@@ -189,7 +189,8 @@ try {
 
   console.log('the police outside');
   await enter('shop'); await step(P, 30);
-  await ev(() => { const g = window.__game; g.startWanted('robbery', 2); }); await step(P, 60 * 3);
+  // (the police waiting outside, not coming in: if the clerk got to the alarm while this goes on, they would, robbery.mjs)
+  await ev(() => { const g = window.__game; g.heist.copsIn = 99; g.startWanted('robbery', 2); }); await step(P, 60 * 3);
   const pol = await ev(() => { const g = window.__game; return { chase: g.game.chaseOn, hide: g.police.hideout, cops: g.police.cops.length }; });
   check('with the police outside and you in, they cannot see you', pol.chase && pol.hide, JSON.stringify(pol));
   await step(P, 60 * 75);
