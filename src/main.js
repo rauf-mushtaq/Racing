@@ -73,7 +73,7 @@ import { Brawlers } from './brawl.js';
 import { Melee } from './melee.js';
 import { Interior } from './interior.js';
 import { planFor } from './rooms.js';
-import { Heist } from './heist.js';
+import { Heist, wearBag } from './heist.js';
 import { Gym } from './gym.js';
 import { TrafficStop, SOLO } from './stop.js';
 import { makeFleetCar, fleetSpec, disposeFleetCar, CAR_NAMES } from './fleetcar.js';
@@ -986,10 +986,15 @@ function setAimRay(cursor) {
 const STILL = { mx: 0, my: 0, sprint: false, jump: false, crouch: false };
 function footUpdate(dt, raw) {
   if (game.climb) { walker.treadmill = 1.1; climbStep(dt); }                                               // (on a ladder: the legs and arms go, the rungs carry you)
-  const f = game.climb ? STILL : raw.foot; walker.update(dt, f, footCam.yaw, obstacles);
+  const dial = heist && heist.active && heist.dialing;                                              // (at a safe's dial: the left and right turn it, and you stay put)
+  if (dial) heist.turn(raw.foot.mx, raw.foot.my, dt);
+  const f = game.climb || dial ? STILL : raw.foot; walker.update(dt, f, footCam.yaw, obstacles);
   footCamStep(dt, f, false); setAimRay(arsenal.cur >= 0 ? raw.arms.cursor : null);
   arsenal.update(dt, raw.arms, walker, camera, true); melee.update(dt);
-  walker.sprintK = (1 + 0.02 * (gym ? gym.stamina : 0)) * (life ? life.sprintK : 1);          // (stamina from the gym: a quicker sprint; and what you have drunk)
+  walker.sprintK = (1 + 0.02 * (gym ? gym.stamina : 0)) * (life ? life.sprintK : 1);
+  // The bag: its weight slows you, inside and out in the street until it is banked; and it is on your back.
+  if (!game.carried && !(heist && heist.active)) game.bagKg = 0;
+  const kg = heist && heist.active ? heist.kg : game.bagKg || 0; walker.loadK = heist && heist.active ? heist.loadK : 1 - 0.38 * Math.pow(Math.min(1, kg / 40), 1.3); wearBag(walker, kg);          // (stamina from the gym: a quicker sprint; and what you have drunk)
   if (walker.interior) { interior.update(dt); heist.update(dt); if (gym) gym.update(dt, f); if (jail) jail.update(dt, f); if (visit) visit.update(dt); if (dealer) dealer.update(dt); return; }                // (in a building: nothing of the street reaches in)
   // The boot of the car is an armoury: walk up to it and the guns are topped up.
   const near = nearCar() && isHome(); if (near && !arsenal.nearCar && arsenal.needsStock()) arsenal.bootRestock(); arsenal.nearCar = near;
@@ -1167,6 +1172,7 @@ function toggleMap() {
 const _mf = { x: 0, z: 0, h: 0 };
 function mapFocus() { if (game.craft) return game.craft; if (!game.onFoot) return car; _mf.x = walker.x; _mf.z = walker.z; _mf.h = footCam.yaw; return _mf; }
 input.on('map', toggleMap);
+input.on('shout', () => { if (game.onFoot && heist && heist.active) heist.shout(); });
 input.on('radio', () => { if (!radio) return; audio.init(); const n = radio.next(); settings.radio = radio.station; save(); hud.toast('♪ ' + n, 1.4); });
 $('map-btn').addEventListener('click', e => { e.stopPropagation(); toggleMap(); });
 $('bm-close').addEventListener('click', toggleMap);
@@ -1488,7 +1494,7 @@ function leaveVenue(instant) {
     walker.place(r.x, r.z, r.h); footCam.reset(r.h);
     if (loot > 0 && mult > 1) setTimeout(() => hud.toast('SYNDICATE FENCES: +30%', 1.6), 900);
     if (story) story.event('robbed', { kind: vk, loot });
-    if (loot > 0) { settings.heists = (settings.heists || 0) + 1; game.carried = (game.carried || 0) + loot; if (!game.chaseOn) bankCarried(); else hud.toast('BAG $' + game.carried.toLocaleString('en-US') + ': SAFE WHEN YOU LOSE THE POLICE', 3); }
+    if (loot > 0) { game.bagKg = Math.min(40, (game.bagKg || 0) + (heist.kg || 0)); settings.heists = (settings.heists || 0) + 1; game.carried = (game.carried || 0) + loot; if (!game.chaseOn) bankCarried(); else hud.toast('BAG $' + game.carried.toLocaleString('en-US') + ': SAFE WHEN YOU LOSE THE POLICE', 3); }
   };
   if (instant) go(); else fadeTo(go);
   return true;
@@ -1506,15 +1512,40 @@ let hz = { sig: '' };
 function heistHud() {
   const inside = !!game.inside && heist && heist.active, el = $('heist'), cash = (settings.cash || 0), carried = game.carried || 0;
   const c = $('cash'); const ct = '$ ' + cash.toLocaleString('en-US') + (carried ? '  + BAG ' + carried.toLocaleString('en-US') : ''); if (c.textContent !== ct) c.textContent = ct; c.classList.toggle('hidden', !(game.onFoot || cash > 0 || carried > 0) || game.state === 'menu');
-  el.classList.toggle('hidden', !inside); if (!inside) return;
-  const T = heist.type, sig = [T.kind, heist.loot, heist.alarm ? 1 : 0, Math.round(heist.progress * 50), Math.round(heist.suspect * 20), heist._blocked, heist.disabledT > 0 ? Math.ceil(heist.disabledT) : 0, heist.keycard ? 1 : 0, heist.dispatchT > 0 ? Math.ceil(heist.dispatchT) : 0].join('|');
+  el.classList.toggle('hidden', !inside); document.body.classList.toggle('inheist', inside); if (!inside) return;
+  if (heist.dialing) drawDial(heist.task);
+  const crowd = heist.hostages > 0 ? heist.crowd : -1, dk = heist.drillK, jam = !!(heist.drill && heist.drill.jammed);
+  const T = heist.type, sig = [crowd < 0 ? -1 : Math.round(crowd * 30), heist.hostages, Math.round(dk * 50), jam ? 1 : 0, heist.dialing ? 1 : 0, Math.round(heist.kg), T.kind, heist.loot, heist.alarm ? 1 : 0, Math.round(heist.progress * 50), Math.round(heist.suspect * 20), heist._blocked, heist.disabledT > 0 ? Math.ceil(heist.disabledT) : 0, heist.keycard ? 1 : 0, heist.dispatchT > 0 ? Math.ceil(heist.dispatchT) : 0].join('|');
   if (sig === hz.sig) return; hz.sig = sig;
   $('hz-name').textContent = T.name; $('hz-stars').textContent = '★'.repeat(T.tier) + '☆'.repeat(5 - T.tier);
-  $('hz-bag').textContent = 'BAG $' + heist.loot.toLocaleString('en-US');
+  $('hz-bag').textContent = 'BAG $' + heist.loot.toLocaleString('en-US') + (heist.kg > 0.5 ? '  ·  ' + Math.round(heist.kg) + ' / 40 KG' : '');
+  $('hz-crowd').classList.toggle('hidden', crowd < 0); if (crowd >= 0) { $('hz-crowd').firstElementChild.style.width = Math.max(4, crowd * 100) + '%'; $('hz-crowd').lastElementChild.textContent = heist.hostages + (heist.hostages > 1 ? ' HOSTAGES' : ' HOSTAGE') + (crowd > 0.7 ? ': ONE IS ABOUT TO RUN (T: SHOUT)' : crowd > 0.4 ? ': GETTING RESTLESS' : ': ON THE FLOOR'); }
+  $('hz-drill').classList.toggle('hidden', dk < 0); $('hz-drill').classList.toggle('jam', jam); if (dk >= 0) { $('hz-drill').firstElementChild.style.width = dk * 100 + '%'; $('hz-drill').lastElementChild.textContent = jam ? 'THE DRILL HAS JAMMED: FREE IT' : 'DRILL ' + Math.round(dk * 100) + '%'; }
+  $('hz-dial').classList.toggle('hidden', !heist.dialing);
   const msg = heist.alarm ? (heist.dispatched ? 'ALARM: POLICE OUTSIDE' : heist.dispatchT > 0 ? 'ALARM: POLICE IN ' + Math.ceil(heist.dispatchT) + ' S' : 'ALARM') : heist.disabledT > 0 ? 'SECURITY OFF: ' + Math.ceil(heist.disabledT) + ' S' : 'NO ALARM YET';
-  $('hz-msg').textContent = heist._blocked || msg; $('hz-msg').classList.toggle('alarm', heist.alarm); $('hz-msg').classList.toggle('warn', !!heist._blocked);
+  $('hz-msg').textContent = heist.dialing ? (input.lastDevice === 'touch' ? 'THE STICK TURNS THE DIAL  ·  USE SETS THE NUMBER' : 'A / D TURN THE DIAL  ·  F SETS THE NUMBER  ·  W WALKS AWAY') : heist._blocked || msg; $('hz-msg').classList.toggle('alarm', heist.alarm); $('hz-msg').classList.toggle('warn', !!heist._blocked);
   $('hz-bar').classList.toggle('hidden', heist.progress < 0); $('hz-bar').firstElementChild.style.width = Math.max(0, heist.progress) * 100 + '%';
   $('hz-sus').classList.toggle('hidden', !(heist.suspect > 0.02)); $('hz-sus').firstElementChild.style.width = Math.min(1, heist.suspect) * 100 + '%';
+}
+// The safe's dial: the numbers going round under a pointer at the top, the three numbers of the combination found so far, and a glow (with the
+// heavier click) when the dial is on the next one.
+function drawDial(T) {
+  const cv = $('hz-dial'), g = cv.getContext('2d'), W = cv.width, H = cv.height, cx = W / 2, cy = 112, R = 84; g.clearRect(0, 0, W, H);
+  g.save(); g.beginPath(); g.rect(0, 0, W, H); g.clip();
+  const rim = g.createRadialGradient(cx, cy, 10, cx, cy, R + 8); rim.addColorStop(0, '#3b3f47'); rim.addColorStop(0.85, '#22252b'); rim.addColorStop(1, '#111216');
+  g.fillStyle = rim; g.beginPath(); g.arc(cx, cy, R + 8, 0, Math.PI * 2); g.fill();
+  if (T.feel > 0) { g.strokeStyle = 'rgba(140,240,168,' + (0.25 + 0.6 * T.feel) + ')'; g.lineWidth = 5; g.beginPath(); g.arc(cx, cy, R + 5, 0, Math.PI * 2); g.stroke(); }
+  g.fillStyle = '#e8e2d2'; g.strokeStyle = '#e8e2d2'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.font = '700 13px Barlow, sans-serif';
+  for (let n = 0; n < 100; n++) {
+    const a = (n - T.pos) / 100 * Math.PI * 2 - Math.PI / 2, big = n % 10 === 0, mid = n % 5 === 0, r0 = R - (big ? 13 : mid ? 9 : 5);
+    g.lineWidth = big ? 2 : 1; g.beginPath(); g.moveTo(cx + Math.cos(a) * r0, cy + Math.sin(a) * r0); g.lineTo(cx + Math.cos(a) * R, cy + Math.sin(a) * R); g.stroke();
+    if (big) g.fillText(String(n), cx + Math.cos(a) * (R - 24), cy + Math.sin(a) * (R - 24));
+  }
+  g.fillStyle = '#ff6a5a'; g.beginPath(); g.moveTo(cx, cy - R - 2); g.lineTo(cx - 7, cy - R - 14); g.lineTo(cx + 7, cy - R - 14); g.fill();
+  g.fillStyle = '#fff'; g.font = '800 22px "Barlow Condensed", Barlow, sans-serif'; g.fillText(String(Math.round(T.pos) % 100).padStart(2, '0'), cx, cy - 34);
+  g.font = '800 15px "Barlow Condensed", Barlow, sans-serif';
+  for (let i = 0; i < 3; i++) { const x = cx + (i - 1) * 46, y = cy - 8; g.fillStyle = i < T.idx ? '#8cf0a8' : i === T.idx ? '#ffcf4a' : 'rgba(255,255,255,0.4)'; g.fillText(i < T.idx ? String(T.set[i]).padStart(2, '0') : '--', x, y); }
+  g.restore();
 }
 // Fists, boots and knives: one punch on a stranger is a scuffle nobody reports; a second within half a minute, or a blade, is assault and the police come.
 function assault(n, kind = 'assault') {

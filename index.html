@@ -221,7 +221,10 @@
   /* Money and the hold-up panel. */
   #fade { position: fixed; inset: 0; background: #000; opacity: 0; pointer-events: none; transition: opacity 0.22s ease; z-index: 60; }
   #cash { position: absolute; left: 50%; top: max(14px, env(safe-area-inset-top)); transform: translateX(-50%); padding: 5px 16px; border-radius: 10px; background: rgba(12,10,20,0.6); border: 1px solid rgba(255,255,255,0.22); font: 800 17px 'Barlow Condensed', Barlow, sans-serif; letter-spacing: 1px; color: #8cf0a8; }
-  #cash.hidden, #heist.hidden, #hz-bar.hidden, #hz-sus.hidden { display: none; }
+  #cash.hidden, #heist.hidden, #hz-bar.hidden, #hz-sus.hidden, #hz-crowd.hidden, #hz-drill.hidden, #hz-dial.hidden { display: none; }
+  #hz-crowd, #hz-drill { position: relative; height: 12px; margin-top: 5px; background: rgba(255,255,255,0.14); border-radius: 4px; overflow: hidden; } #hz-crowd i { display: block; height: 100%; width: 0; background: linear-gradient(90deg, #7be08a, #ffcf4a 60%, #ff6a5a); } #hz-drill i { display: block; height: 100%; width: 0; background: #ffb43a; } #hz-drill.jam i { background: #ff6a5a; animation: hzblink 0.4s infinite alternate; } #hz-crowd em, #hz-drill em { position: absolute; inset: 0; font: 800 9px Barlow, sans-serif; letter-spacing: 1px; line-height: 12px; color: #fff; text-shadow: 0 1px 2px #000; font-style: normal; }
+  #hz-dial { display: block; width: 210px; height: 140px; margin: 6px auto 0; }
+  body.inheist #c-status, body.inheist #c-timer { display: none; } body.inheist #c-bars { left: max(14px, env(safe-area-inset-left)); transform: none; top: calc(max(14px, env(safe-area-inset-top)) + 64px); width: min(200px, 24vw); }
   /* Your health, in a fight in the street. */
   #hp { position: absolute; top: calc(max(14px, env(safe-area-inset-top)) + 46px); left: 50%; transform: translateX(-50%); width: min(260px, 52vw); }
   #hp.hidden { display: none; }
@@ -242,6 +245,7 @@
   body.footmode #touch .foot-only { display: grid; }
   body.footmode #t-left, body.footmode #t-right, body.footmode #t-gas, body.footmode #t-brake, body.footmode #t-nitro, body.footmode #t-hand, body.footmode #t-gad, body.footmode #t-reset { display: none; }
   #touch #t-use { display: none; } #touch #t-use.show { display: grid; }
+  #touch #t-shout { display: none; } body.inheist #touch #t-shout { display: grid; } #t-shout { right: max(26px, env(safe-area-inset-right)); bottom: calc(max(30px, env(safe-area-inset-bottom)) + 276px); width: 110px; height: 52px; font-size: 14px; background: rgba(255,80,60,0.42) !important; border-color: #ff9a8a !important; }
   #touch #t-buy { display: none; } #touch #t-buy.show { display: grid; }
   #t-buy { right: calc(max(26px, env(safe-area-inset-right)) + 162px); bottom: calc(max(30px, env(safe-area-inset-bottom)) + 196px); width: 130px; height: 70px; background: rgba(60,190,110,0.5) !important; border-color: #8cf0a8 !important; font-size: 17px; }
   #t-jump { right: max(26px, env(safe-area-inset-right)); bottom: max(30px, env(safe-area-inset-bottom)); width: 104px; height: 104px; border-radius: 50% !important; }
@@ -325,7 +329,7 @@
   <div id="fade"></div>
   <div id="cash" class="hidden">$ 0</div>
   <div id="hp" class="cbar hidden"><span>HEALTH</span><b><i></i></b></div>
-  <div id="heist" class="hidden"><div id="hz-top"><b id="hz-name"></b><span id="hz-stars"></span></div><div id="hz-bag"></div><div id="hz-bar" class="hidden"><i></i></div><div id="hz-sus" class="hidden"><i></i><em>SPOTTED</em></div><div id="hz-msg"></div></div>
+  <div id="heist" class="hidden"><div id="hz-top"><b id="hz-name"></b><span id="hz-stars"></span></div><div id="hz-bag"></div><div id="hz-bar" class="hidden"><i></i></div><div id="hz-sus" class="hidden"><i></i><em>SPOTTED</em></div><div id="hz-crowd" class="hidden"><i></i><em>HOSTAGES</em></div><div id="hz-drill" class="hidden"><i></i><em>DRILL</em></div><canvas id="hz-dial" class="hidden" width="300" height="200"></canvas><div id="hz-msg"></div></div>
   <div id="prompt" class="hidden"><kbd>F</kbd><span id="prompt-txt">GET IN</span></div>
   <div id="countdown"></div>
   <button id="cam-btn" title="Change camera (C)"><span class="ic">◉</span> <span id="cam-name"></span></button>
@@ -381,6 +385,7 @@
   <div class="tb foot-only" id="t-nade" data-tap="grenade">NADE</div>
   <div class="tb" id="t-use" data-tap="use">GET IN</div>
   <div class="tb" id="t-buy" data-tap="buy">BUY</div>
+  <div class="tb" id="t-shout" data-tap="shout">SHOUT</div>
   <div id="t-gad">
     <div class="tb gad fire" data-k="fire" data-g="fire">GUNS</div>
     <div class="tb gad" data-k="missile" data-g="missile">MISSILE<b class="cnt"></b></div>
