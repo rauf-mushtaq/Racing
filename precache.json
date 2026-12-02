@@ -213,6 +213,7 @@
   "src/roadnet.js",
   "src/roads.js",
   "src/roofs.js",
+  "src/rooms-shops.js",
   "src/rooms-visit.js",
   "src/rooms.js",
   "src/scancars.js",

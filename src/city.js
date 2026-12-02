@@ -1594,13 +1594,15 @@ export class City {
       const e = 0.6, wx = w + 2 * e, wz = d + 2 * e, rise = Math.min(4.2, Math.min(wx, wz) * 0.3), tile = TILES[(rnd() * TILES.length) | 0];
       this.pitchedRoof(ctx, b.x0, b.z0, b.x1, b.z1, top + 0.05, { e, rise: Math.min(5.5, Math.min(wx, wz) * 0.36) || rise, col: tile, base: CURB });
     }
-    const bld = { use: opt.use || ctx.use || style, h: top - CURB, base: ctx.hilly ? ctx.base : (ctx.baseY || 0) };          // (base: how far the building is lifted on hilly ground, so its roof is at CURB + h + base)                                   // (what the building is, for walking into it: main.js buildingNear)
+    const bld = { use: opt.use || ctx.use || style, venue: !!(opt.use || ctx.use), h: top - CURB, base: ctx.hilly ? ctx.base : (ctx.baseY || 0) };          // (base: how far the building is lifted on hilly ground, so its roof is at CURB + h + base)                                   // (what the building is, for walking into it: main.js buildingNear)
     if (kind === 'round') addCollider({ type: 'circ', x: cx, z: cz, r: Math.min(w, d) / 2, bld }, ctx.colliders);
     else addCollider({ type: 'box', x0: b.x0, z0: b.z0, x1: b.x1, z1: b.z1, bld }, ctx.colliders);
     if (pad) this.rooftop(ctx, b, top, faces);
     if ((style === 'apt' || style === 'brick' || style === 'modern') && (kind === 'rect' || kind === 'chamfer') && h >= 10 && h < 70) this.balconies(ctx, b, h, faces, kind === 'chamfer' ? 5.5 : 1.5, rnd);
     if (style === 'shop' && faces.length) {
-      for (const f of faces.slice(0, 2)) this.shopSign(ctx, b, f, h, rnd);
+      // (one business, one name: the second face has the first's sign; and the building knows it, for what is inside: venues.js insideKindFor)
+      let cell = null; for (const f of faces.slice(0, 2)) { this.shopSign(ctx, b, f, h, rnd, cell); if (cell == null) cell = ctx.lastSign; }
+      bld.sign = cell;
       if (hash3(Math.round(b.x0), Math.round(b.z0), 63) < 0.4) this.terrace(ctx, b, faces[0], rnd);
       if (isBlvd(faces[0].line) && rnd() < 0.3) this.poleSign(ctx, b, faces[0], rnd);
     }
@@ -1711,13 +1713,13 @@ export class City {
   }
 
   signUV(ctx, special = -1) {
-    const n = special <= -10 ? -special - 10 : special >= 4 ? 20 + special : special >= 0 ? 28 + special : SIGN_POOL[ctx.signN++ % SIGN_POOL.length], cc = n % 4, rr = (n / 4) | 0;     // (-10 - n: cell n itself; the shops' signs are cells 0 to 21, 22 is the car dealership's and 23 a police station's)     // (cells 24 to 27: petrol, shop, jeweller, museum; 28 to 31: the bank, hotel, cinema and cash-machine signs)
+    const n = special <= -10 ? -special - 10 : special >= 4 ? 20 + special : special >= 0 ? 28 + special : SIGN_POOL[ctx.signN++ % SIGN_POOL.length], cc = n % 4, rr = (n / 4) | 0; ctx.lastSign = n;     // (-10 - n: cell n itself; the shops' signs are cells 0 to 21, 22 is the car dealership's and 23 a police station's)     // (cells 24 to 27: petrol, shop, jeweller, museum; 28 to 31: the bank, hotel, cinema and cash-machine signs)
     return [cc / 4 + 0.004, 1 - (rr + 1) / 8 + 0.004, (cc + 1) / 4 - 0.004, 1 - rr / 8 - 0.004];
   }
-  shopSign(ctx, b, f, h, rnd) {
+  shopSign(ctx, b, f, h, rnd, cell = null) {
     const gb = ctx.gb.sign, along = f.dir[0] !== 0 ? b.z1 - b.z0 : b.x1 - b.x0;
     const w = Math.min(along * 0.55, 10), sh = Math.min(1.5, w / 2.2), y0 = CURB + h * 0.74;
-    const [u0, v0, u1, v1] = this.signUV(ctx), t = 0.35;
+    const [u0, v0, u1, v1] = this.signUV(ctx, cell == null ? -1 : -10 - cell), t = 0.35;
     if (f.dir[0] !== 0) {
       const x = f.dir[0] < 0 ? b.x0 : b.x1, zc = (b.z0 + b.z1) / 2 + (rnd() - 0.5) * (along - w) * 0.6, s = f.dir[0], xo = x + s * t;
       if (s > 0) gb.quad([xo, y0, zc + w / 2], [0, 0, -w], [0, sh, 0], u0, v0, u1, v1); else gb.quad([xo, y0, zc - w / 2], [0, 0, w], [0, sh, 0], u0, v0, u1, v1);

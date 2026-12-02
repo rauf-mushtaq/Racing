@@ -157,6 +157,10 @@ const LOOK = {
   hotel: ['marble', 'plaster', 'plaster', { clearcoat: 0.4, cr: 0.22, rough: 0.6, glow: 0.32 }], cinema: ['carpet', 'plaster', 'concrete', { clearcoat: 0, rough: 1 }],
   church: ['flags', 'ashlar', 'ashlar', { clearcoat: 0.04, cr: 0.5, rough: 0.95, glow: 0.22 }], warehouse: ['slab', 'block', 'concrete', { clearcoat: 0.06, cr: 0.5, rough: 0.95, glow: 0.15 }],
   dealer: ['showroom', 'plaster', 'ceiling', { clearcoat: 0.65, cr: 0.12, rough: 0.35, glow: 0.5 }],
+  // The small businesses along the streets (rooms-shops.js).
+  diner: ['vinyl', 'plaster', 'ceiling', { clearcoat: 0.3, cr: 0.25, rough: 0.8, glow: 0.38 }], cafe: ['oak', 'brick', 'plaster', { clearcoat: 0.18, cr: 0.4, rough: 0.85, glow: 0.3 }],
+  laundry: ['vinyl', 'plaster', 'ceiling', { clearcoat: 0.2, cr: 0.3, rough: 0.9, glow: 0.45 }], bowling: ['carpet', 'block', 'concrete', { clearcoat: 0, rough: 1, glow: 0.05 }],
+  garage: ['epoxy', 'block', 'concrete', { clearcoat: 0.25, cr: 0.35, rough: 0.8, glow: 0.2 }], motel: ['carpet', 'plaster', 'ceiling', { clearcoat: 0, rough: 1, glow: 0.3 }],
 };
 export const TEX = {};
 function makeTextures() {

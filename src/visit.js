@@ -46,7 +46,7 @@ export class Visit {
     this.people = mine ? [] : R.spots.map((s, i) => new Person(this, s, i));
     if (mine) this.env.toast && this.env.toast('YOUR HOUSE', 2);
     else if (home) this.env.toast && this.env.toast(`A FAMILY HOME. FOR SALE: $${H.price(venue).toLocaleString('en-US')}`, 2.6);
-    else if (type && this.env.toast) this.env.toast(type.name + ': ' + type.blurb.toUpperCase(), 2.4);
+    else if (type && this.env.toast) this.env.toast((R.title || type.name) + ': ' + type.blurb.toUpperCase(), 2.4);          // (R.title: a shop's own name, from its sign: rooms-shops.js)
   }
   end() { for (const p of this.people) p.dispose(); this.people.length = 0; this.active = false; this._prompt = ''; }
   update(dt) {
