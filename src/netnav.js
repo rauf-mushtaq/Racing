@@ -118,10 +118,11 @@ export function netSpawnSpot(p, minD, maxD, rnd, score) {
   let best = null, bs = -Infinity;
   for (let k = 0; k < 30; k++) {
     const a = rnd() * Math.PI * 2, r = minD + rnd() * (maxD - minD), R = nearestRoad(p.x + Math.sin(a) * r, p.z + Math.cos(a) * r); if (!R) continue;
-    const e = R.e, s = along(R), rt = routeTo(p.x, p.z), dir = rt && e.id !== rt.eid ? (s + rt.dist[e.a] < e.length - s + rt.dist[e.b] ? -1 : 1) : rt ? (rt.s > s ? 1 : -1) : rnd() < 0.5 ? 1 : -1, pt = pointOn(e, s, dir, sideOff(e), [0, 0]), d = Math.hypot(pt[0] - p.x, pt[1] - p.z);
+    const e = R.e, ri = R.i, s = along(R), rt = routeTo(p.x, p.z),          // (ri kept now: nearestRoad hands back one shared record, and routeTo can look up another road with it) dir = rt && e.id !== rt.eid ? (s + rt.dist[e.a] < e.length - s + rt.dist[e.b] ? -1 : 1) : rt ? (rt.s > s ? 1 : -1) : rnd() < 0.5 ? 1 : -1, pt = pointOn(e, s, dir, sideOff(e), [0, 0]), d = Math.hypot(pt[0] - p.x, pt[1] - p.z);
     if (d < minD * 0.85 || d > maxD * 1.2) continue;
     const sc = score ? score(pt[0], pt[1], d) : -Math.abs(d - (minD + maxD) / 2);
-    if (sc > bs) { bs = sc; best = { x: pt[0], z: pt[1], h: Math.atan2(e.tx[R.i] * dir, e.tz[R.i] * dir) }; }
+    const ti = Math.min(ri, e.tx.length - 1);
+    if (sc > bs) { bs = sc; best = { x: pt[0], z: pt[1], h: Math.atan2(e.tx[ti] * dir, e.tz[ti] * dir) }; }
   }
   return best;
 }

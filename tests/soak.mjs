@@ -50,7 +50,9 @@ try {
       for (let i = 0; i < chunk; i++) {
         const t0 = performance.now();
         window.__noRender = (out.frames % 30) !== 0;
-        try { g.tick(1 / 60); } catch (e) { note('tick threw (after ' + n + ')', String(e && e.message).slice(0, 160)); break; }
+        const pre = { car: [g.car.x, g.car.z, g.car.speed, g.car.rpm], foot: g.game.onFoot, chase: g.game.chaseOn, cops: g.police.cops.filter(c => !Number.isFinite(c.x + c.z + c.speed)).length, near: g.police.nearest };
+        try { g.tick(1 / 60); } catch (e) { note('tick threw (after ' + n + ')', String(e && e.message).slice(0, 160)); if (!out.stack) out.stack = { stack: String(e && e.stack).slice(0, 1200), pre }; break; }
+        if (!out.nan && !Number.isFinite(g.car.x + g.car.z + g.walker.x + g.walker.y + g.walker.z)) out.nan = { pre, after: { car: [g.car.x, g.car.z, g.car.vx, g.car.vz, g.car.w], walker: [g.walker.x, g.walker.y, g.walker.z] }, last: n };
         const dtm = performance.now() - t0; out.frames++; out.worst = Math.max(out.worst, dtm); if (dtm > 250) out.slow++;
         // A modal card left open (the arrest's booking sheet, a shop): carry on, as a player would.
         if (g.jail && g.jail.booking) g.jail.use();
@@ -72,6 +74,8 @@ try {
   console.log('  actions: ' + JSON.stringify(report.actions));
   console.log('  states: ' + JSON.stringify(report.states) + '  frames ' + report.frames + ', over 250 ms: ' + report.slow + ', worst ' + report.worst + ' ms');
   for (const p of report.problems) console.log('  problem: ' + p);
+  if (report.stack) console.log('  first error: ' + JSON.stringify(report.stack));
+  if (report.nan) console.log('  first not-a-number: ' + JSON.stringify(report.nan));
   check(`${MINUTES} minutes of random play: nothing went not-a-number, fell through the world, threw, or got stuck`, report.problems.length === 0, report.problems.slice(0, 6).join(' | '));
   check('no script errors', logs.length === 0, logs.slice(0, 5).join(' | '));
 } catch (e) { console.error(e); const { check: c } = await import('./lib.mjs'); c('test ran to the end', false, String(e && e.message)); }

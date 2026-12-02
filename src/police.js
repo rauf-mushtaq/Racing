@@ -215,7 +215,7 @@ export class PoliceChase {
       let x, z; const near = farAway === 'near', minD = near ? 75 : farAway ? 260 : 150, maxD = near ? 140 : farAway ? 380 : 260;
       if (NET.on && inCity(p.x, p.z, 120)) {                                                          // the new city: a spot in a lane of one of its streets
         const sp = netSpawnSpot(p, minD, maxD, rnd, (x, z, d) => -Math.abs(d - (minD + 40)) - ((x - p.x) * fx + (z - p.z) * fz > 30 ? (near ? 280 : 120) : 0) + (this.canSee(x, z, p.x, p.z, 400) ? (near ? 60 : -150) : (near ? -60 : 0)));
-        if (sp) { c.x = sp.x; c.z = sp.z; c.y = groundAt(sp.x, sp.z).y; c.h = sp.h; if (near && Math.sin(sp.h) * (p.x - sp.x) + Math.cos(sp.h) * (p.z - sp.z) < 0) c.h += Math.PI; this.cops.push(c); return c; }
+        if (sp) { c.x = sp.x; c.z = sp.z; c.y = groundAt(sp.x, sp.z).y; c.h = Number.isFinite(sp.h) ? sp.h : Math.atan2(p.x - sp.x, p.z - sp.z); if (near && Math.sin(sp.h) * (p.x - sp.x) + Math.cos(sp.h) * (p.z - sp.z) < 0) c.h += Math.PI; this.cops.push(c); return c; }
         break;
       }
       if (inCity(p.x, p.z, 120)) {
