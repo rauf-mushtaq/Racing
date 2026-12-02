@@ -45,7 +45,7 @@ export class Walker {
     this.arms = null; this.faceYaw = null; this.placeWeapon = null;      // (a weapon in hand: see weapons.js)
     this.melee = null; this.meleeYaw = null; this.mw = 0;               // (a blow being thrown: see melee.js)
     this.hands = 0;                                                      // (0..1: hands up, for someone being held up)
-    this.hold = false; this.treadmill = 0; this.lift = null; this.sprintK = 1; this.ex = null;          // (ex: on a machine or a seat: person.js exercisePose)   // (in a gym, gym.js: held at a machine; running on a treadmill (m/s); curling dumbbells (the curl's phase); and stamina's quicker sprint)
+    this.hold = false; this.treadmill = 0; this.lift = null; this.sprintK = 1; this.loadK = 1; this.ex = null;          // (ex: on a machine or a seat: person.js exercisePose)   // (in a gym, gym.js: held at a machine; running on a treadmill (m/s); curling dumbbells (the curl's phase); and stamina's quicker sprint)
     this.roof = null; this.climbY = null;                                // on a rooftop (roofs.js), or partway up a ladder
     this.interior = null;                                                // inside a building (interior.js): its own floor, walls and ceiling instead of the city's
     lay1(this.mesh); lay1(this.blob);
@@ -187,7 +187,8 @@ export class Walker {
     const sprint = !!f.sprint && !this.crouching && mag > 0.1 && !aiming && !striking;
     // The speed asked for: an analogue stick walks gently and runs fully; the keyboard is a jog; Shift sprints.
     let want = sprint ? SPEED.sprint * this.sprintK : this.crouching ? SPEED.crouch : lerp(SPEED.walk, SPEED.jog, clamp((mag - 0.35) / 0.55, 0, 1));
-    want *= mag > 0.05 ? Math.min(1, mag * 1.6) : 0; if (striking) want *= this.melee ? (this.melee.kind === 'kick' ? 0.2 : 0.4) : 0; if (aiming) want = Math.min(want, this.crouching ? SPEED.crouch : SPEED.walk * 1.1);
+    want *= (mag > 0.05 ? Math.min(1, mag * 1.6) : 0) * this.loadK;                // (loadK: a heavy bag slows you: heist.js)
+    if (striking) want *= this.melee ? (this.melee.kind === 'kick' ? 0.2 : 0.4) : 0; if (aiming) want = Math.min(want, this.crouching ? SPEED.crouch : SPEED.walk * 1.1);
     const sn = Math.sin(camYaw), cs = Math.cos(camYaw);
     let dx = sn * my - cs * mx, dz = cs * my + sn * mx;                  // forward is (sin, cos); right is (-cos, sin)
     const dl = Math.hypot(dx, dz) || 1; dx /= dl; dz /= dl;

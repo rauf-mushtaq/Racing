@@ -52,7 +52,7 @@ try {
       g.enterVenue({ kind, x: w.x, z: w.z, seed: 11 }, true); for (let i = 0; i < 30; i++) g.tick(1 / 60);
       const R = g.interior.room, H = g.heist, items = R.items.reduce((m, it) => { m[it.type] = (m[it.type] || 0) + 1; return m; }, {});
       for (const a of H.actors) { a.alive = false; a.remove = true; }                          // (nobody to stop you, to see that the things can be taken)
-      for (const it of R.items) if (it.value) H.finish(it);
+      for (const it of R.items) if (it.value) { H.kg = 0; H.finish(it); }          // (what the place holds: the bag's 40 kg is left out of it here)
       const r = { kind, items, loot: H.loot, staff: H.actors.filter(a => a.role !== 'customer').length, cams: R.cams.length, active: g.interior.active };
       H.loot = 0; g.leaveVenue(true); g.game.carried = 0; g.settings.cash = 0; if (g.game.chaseOn) g.endChase(); return r;      // (nothing carried out: the hold-ups below start from nothing)
     }, kind);
@@ -141,9 +141,9 @@ try {
   check('the bank has a manager and the money locked in its vaults', B.mgr && B.stacks >= 40 && B.locked === B.stacks, JSON.stringify(B));
   await stand(B.x, B.z, 0); await step(P, 5);
   await ev(() => window.__game.heist.use()); await step(P, 5);
-  const dr = await ev(() => { const H = window.__game.heist; return { task: H.task && H.task.it.type, dur: H.task && H.task.dur, alarm: H.alarm }; });
-  check('without the key card the vault is a 26 second drill, and drilling sets off the alarm', dr.task === 'vault' && dr.dur === 26 && dr.alarm, JSON.stringify(dr));
-  await ev(() => { window.__game.heist.task = null; window.__game.heist.alarm = false; window.__game.heist.dispatchT = -1; });
+  const dr = await ev(() => { const H = window.__game.heist; return { drill: !!H.drill, dur: H.drill && H.drill.dur, state: H.drill && H.drill.it.state, alarm: H.alarm }; });
+  check('without the key card a drill goes on the vault door (30 s, working by itself), and drilling sets off the alarm', dr.drill && dr.dur === 30 && dr.state === 'drilling' && dr.alarm, JSON.stringify(dr));
+  await ev(() => { const H = window.__game.heist; H.drill.it.state = 'ready'; H.env.scene.remove(H.drill.obj); H.drill = null; H.task = null; H.alarm = false; H.dispatchT = -1; });
   // The manager with his hands up has the key card.
   await ev(() => { const H = window.__game.heist, m = H.actors.find(a => a.role === 'manager'); for (const a of H.actors) if (a.role === 'teller') a.state = 'hands'; m.state = 'hands'; m.walker.x = H.room.ox + 5.5; m.walker.z = H.room.oz + 8.0; });
   await stand(await ev(() => window.__game.heist.room.ox + 5.5), await ev(() => window.__game.heist.room.oz + 7.0), 0); await step(P, 3);
@@ -189,7 +189,8 @@ try {
 
   console.log('the police outside');
   await enter('shop'); await step(P, 30);
-  await ev(() => { const g = window.__game; g.startWanted('robbery', 2); }); await step(P, 60 * 3);
+  // (the police waiting outside, not coming in: if the clerk got to the alarm while this goes on, they would, robbery.mjs)
+  await ev(() => { const g = window.__game; g.heist.copsIn = 99; g.startWanted('robbery', 2); }); await step(P, 60 * 3);
   const pol = await ev(() => { const g = window.__game; return { chase: g.game.chaseOn, hide: g.police.hideout, cops: g.police.cops.length }; });
   check('with the police outside and you in, they cannot see you', pol.chase && pol.hide, JSON.stringify(pol));
   await step(P, 60 * 75);
