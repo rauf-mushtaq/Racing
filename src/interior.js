@@ -163,6 +163,29 @@ const LOOK = {
   garage: ['epoxy', 'block', 'concrete', { clearcoat: 0.25, cr: 0.35, rough: 0.8, glow: 0.2 }], motel: ['carpet', 'plaster', 'ceiling', { clearcoat: 0, rough: 1, glow: 0.3 }],
 };
 export const TEX = {};
+// Shading that light gives a real room and a few lamps do not (no shader works it out from the room itself): the floor darker towards the walls, the walls
+// darker towards the floor and the ceiling, and darker still into the corners. From where each point is in the room's box (u: the box, set each room).
+function roomAO(mat, u) {
+  const prev = mat.onBeforeCompile, prevKey = mat.customProgramCacheKey;
+  mat.onBeforeCompile = (sh, r) => {
+    if (prev) prev.call(mat, sh, r);
+    Object.assign(sh.uniforms, u);
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vAoW;').replace('#include <project_vertex>', '#include <project_vertex>\nvAoW = (modelMatrix * vec4(transformed, 1.0)).xyz;');
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
+varying vec3 vAoW; uniform vec4 uAoBox; uniform vec2 uAoY;
+float roomAO(vec3 p) {
+  if (uAoY.y <= uAoY.x) return 1.0;
+  float dx = max(min(p.x - uAoBox.x, uAoBox.y - p.x), 0.0), dz = max(min(p.z - uAoBox.z, uAoBox.w - p.z), 0.0);
+  float e = min(dx, dz), h = max(p.y - uAoY.x, 0.0), t = max(uAoY.y - p.y, 0.0);
+  float a = mix(0.5, 1.0, smoothstep(0.0, 1.3, length(vec2(h, e))));
+  a *= mix(0.72, 1.0, smoothstep(0.0, 0.9, length(vec2(t, e))));
+  a *= mix(0.7, 1.0, smoothstep(0.0, 1.0, length(vec2(dx, dz))));
+  return a;
+}`).replace('#include <map_fragment>', '#include <map_fragment>\nfloat aoK = roomAO(vAoW);').replace('#include <opaque_fragment>', 'outgoingLight *= aoK;\n#include <opaque_fragment>');
+  };
+  mat.customProgramCacheKey = () => (prevKey ? prevKey.call(mat) : '') + '|roomAO';
+  mat.needsUpdate = true;
+}
 function makeTextures() {
   if (TEX.marble) return;
   // Polished stone in squares: veins of grey through white (or black), a pale line between the tiles. One texture is 2 x 2 tiles.
@@ -449,7 +472,10 @@ export class Interior {
       const Wd = this.mats.wood; Wd.map = scanTex('in_oak_diff.webp'); Wd.normalMap = scanTex('in_oak_nor.webp', false, '#8080ff'); Wd.roughnessMap = scanTex('in_oak_rough.webp', false); Wd.color.setScalar(1.6); Wd.normalScale.set(0.7, 0.7);      // (timber with its grain, tinted by each piece's own colour)
       const Mt = this.mats.metal; Mt.roughnessMap = scanTex('metalwear_rough.webp', false); Mt.normalMap = scanTex('metalwear_nor.webp', false, '#8080ff'); Mt.normalScale.set(0.4, 0.4); Mt.roughness = 0.6;
     }
-    attachSSR(this.mats.floor, { range: 22, rough: 0.35, view: 30 });                              // (a polished floor shows the lights, the counters and the people)
+    attachSSR(this.mats.floor, { range: 22, rough: 0.35, view: 30 });
+    // The room's own shading (roomAO, on all the light the surface sends back, its shine too): darker where the floor meets the walls, where the walls meet the ceiling and in the corners, as light is in a real room.
+    this.aoU = { uAoBox: { value: new THREE.Vector4(0, 0, 0, 0) }, uAoY: { value: new THREE.Vector2(0, 0) } };
+    for (const k of ['floor', 'wall', 'ceil']) roomAO(this.mats[k], this.aoU);                              // (a polished floor shows the lights, the counters and the people)
     // Soft shadows under furniture and along the walls, the daylight spilling in at the door and the pools of light under the lamps (drawn with a transparency of their own at every corner).
     this.mats.shade = new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false, side: THREE.DoubleSide });
     this.mats.glow = new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending });
@@ -500,6 +526,7 @@ export class Interior {
       sc.left = -half; sc.right = half; sc.top = half; sc.bottom = -half; sc.near = 1; sc.far = R.H + 14; sc.updateProjectionMatrix(); K.shadow.needsUpdate = true;
       K.intensity = venue.kind === 'gym' ? 1.6 : 1.3;
     }
+    { const b = R.bounds; this.aoU.uAoBox.value.set(b.x0, b.x1, b.z0 - 0.08, b.z1); this.aoU.uAoY.value.set(b.y0, b.y1); }
     R.lights.forEach((l, i) => { const L = this.lights[i]; if (!L) return; L.position.set(l.x, l.y, l.z); L.color.set(l.col); L.intensity = 14 * l.k; L.distance = Math.max(R.W, R.D) * 1.3; });
     return R;
   }
