@@ -16,7 +16,9 @@ export function fitDoors(mesh) {
   const cp = ud.cockpit, hip = cp && cp.seat && cp.seat.hip; if (!hip || ud.bike) return null;
   const body = ud.body || mesh, skip = new Set();
   for (const w of ud.wheels || []) { const o = w && (w.isObject3D ? w : w.obj || w.mesh || w.group); if (o && o.traverse) o.traverse(k => skip.add(k)); }
-  if (cp.group) cp.group.traverse(k => skip.add(k));
+  let holds = false; for (let p = body; p; p = p.parent) if (p === cp.group) holds = true;
+  if (cp.group && !holds) cp.group.traverse(k => skip.add(k));                       // (the dashboard, wheel and seats: not when the 'cockpit' is the whole car, as in a scanned one)
+  for (const w of ud.wheels || []) for (const k of ['steer', 'spin']) if (w && w[k] && w[k].traverse) w[k].traverse(q => skip.add(q));
   body.updateMatrixWorld(true); _inv.copy(body.matrixWorld).invert();
   // The body's parts, and its size in its own frame (x across, y up, z along, the nose at +z).
   const parts = [], size = new THREE.Box3();
@@ -36,22 +38,56 @@ export function fitDoors(mesh) {
     doors[side] = { pivot, side, k: 0, parts: [] };
   }
   const pivInv = { [1]: doors[1].pivot.matrix.clone().invert(), [-1]: doors[-1].pivot.matrix.clone().invert() };
+  // Each triangle is clipped along the door's outline (its front and back edges, the sill, the top, and how far in from the side), so the door has
+  // straight edges, like a panel gap, whatever the model is made of: a dense scanned body or a few big triangles. The pieces outside go back to the body.
+  const planes = sd => [[2, 1, zf], [2, -1, zr], [1, -1, y0], [1, 1, y1], [0, -sd, sd * xIn]];          // (axis, sign, value): inside when sign * (p[axis] - value) < 0
+  const PL = { [1]: planes(1), [-1]: planes(-1) };
   let cut = 0;
   for (const [o, M] of parts) {
-    const g = o.geometry, pos = g.attributes.position, idx = g.index, n = idx ? idx.count : pos.count, keep = [], door = { [1]: [], [-1]: [] };
+    const multi = Array.isArray(o.material);
+    const g = o.geometry, pos = g.attributes.position, idx = g.index, n = idx ? idx.count : pos.count;
+    const names = Object.keys(g.attributes).filter(k => !g.attributes[k].isInterleavedBufferAttribute || true), sizes = names.map(k => g.attributes[k].itemSize), stride = sizes.reduce((a, b) => a + b, 0);
+    const vert = i => { const v = new Float32Array(stride + 3); let q = 0; for (let a = 0; a < names.length; a++) { const at = g.attributes[names[a]], sz = sizes[a]; for (let c = 0; c < sz; c++) v[q++] = at.getComponent ? at.getComponent(i, c) : [at.getX(i), at.getY(i), at.getZ(i), at.getW(i)][c]; } _a.fromBufferAttribute(pos, i).applyMatrix4(M); v[q] = _a.x; v[q + 1] = _a.y; v[q + 2] = _a.z; return v; };
+    const mix = (u, v, t) => { const w = new Float32Array(u.length); for (let q = 0; q < u.length; q++) w[q] = u[q] + (v[q] - u[q]) * t; return w; };
+    const out = { body: [], [1]: [], [-1]: [] }, P0 = stride, mi = { body: [], [1]: [], [-1]: [] };
+    const groupOf = t => { if (!multi) return 0; for (const gr of g.groups) if (t >= gr.start && t < gr.start + gr.count) return gr.materialIndex; return -1; };
+    let curM = 0; const emit = (key, poly) => { for (let k = 1; k + 1 < poly.length; k++) { out[key].push(poly[0], poly[k], poly[k + 1]); mi[key].push(curM); } };
+    // Split a polygon by a plane: [inside part, outside part].
+    const split = (poly, [ax, sg, val]) => {
+      const ins = [], outs = [];
+      for (let k = 0; k < poly.length; k++) {
+        const u = poly[k], v = poly[(k + 1) % poly.length], du = sg * (u[P0 + ax] - val), dv = sg * (v[P0 + ax] - val);
+        if (du <= 0) ins.push(u); if (du >= 0) outs.push(u);
+        if ((du < 0 && dv > 0) || (du > 0 && dv < 0)) { const w = mix(u, v, du / (du - dv)); ins.push(w); outs.push(w); }
+      }
+      return [ins.length >= 3 ? ins : null, outs.length >= 3 ? outs : null];
+    };
+    let any = false;
     for (let t = 0; t < n; t += 3) {
       const i0 = idx ? idx.getX(t) : t, i1 = idx ? idx.getX(t + 1) : t + 1, i2 = idx ? idx.getX(t + 2) : t + 2;
-      _a.fromBufferAttribute(pos, i0).applyMatrix4(M); _b.fromBufferAttribute(pos, i1).applyMatrix4(M); _c.fromBufferAttribute(pos, i2).applyMatrix4(M);
-      const cx = (_a.x + _b.x + _c.x) / 3, cy = (_a.y + _b.y + _c.y) / 3, cz = (_a.z + _b.z + _c.z) / 3;
-      if (Math.abs(cx) > xIn && cz > zr && cz < zf && cy > y0 && cy < y1) door[cx > 0 ? 1 : -1].push(i0, i1, i2); else keep.push(i0, i1, i2);
+      curM = groupOf(t); if (curM < 0) continue;
+      const tri = [vert(i0), vert(i1), vert(i2)], cx = tri[0][P0] + tri[1][P0] + tri[2][P0], sd = cx > 0 ? 1 : -1;
+      // (the quick case first: wholly outside one of the planes)
+      let away = false; for (const [ax, sg, val] of PL[sd]) if (tri.every(v => sg * (v[P0 + ax] - val) >= 0)) { away = true; break; }
+      if (away) { emit('body', tri); continue; }
+      let poly = tri; any = true;
+      for (const pl of PL[sd]) { const [ins, outs] = split(poly, pl); if (outs) emit('body', outs); poly = ins; if (!poly) break; }
+      if (poly) emit(sd, poly);
     }
-    if (!door[1].length && !door[-1].length) continue;
-    // The body keeps the rest (a geometry of its own, so other cars made from the same model keep their doors shut and whole).
-    const shallow = idx2 => { const q = new THREE.BufferGeometry(); for (const k in g.attributes) q.setAttribute(k, g.attributes[k]); q.setIndex(idx2); q.groups = []; q.boundingBox = g.boundingBox; q.boundingSphere = g.boundingSphere; return q; };
-    o.geometry = shallow(keep);
+    if (!any || (!out[1].length && !out[-1].length)) continue;
+    // New geometries (the body's own, so other cars made from the same model keep their doors shut and whole).
+    const build = key => {
+      // (with several materials: the triangles in order of material, a group for each)
+      let list = out[key]; const q = new THREE.BufferGeometry(); let off = 0;
+      if (multi) { const ord = mi[key].map((m, k) => k).sort((a, b) => mi[key][a] - mi[key][b] || a - b), l2 = []; for (const k of ord) l2.push(list[k * 3], list[k * 3 + 1], list[k * 3 + 2]); list = l2; let st = 0; for (let k = 1; k <= ord.length; k++) if (k === ord.length || mi[key][ord[k]] !== mi[key][ord[st]]) { q.addGroup(st * 3, (k - st) * 3, mi[key][ord[st]]); st = k; } }
+      for (let a = 0; a < names.length; a++) { const sz = sizes[a], arr = new Float32Array(list.length * sz); for (let k = 0; k < list.length; k++) for (let c = 0; c < sz; c++) arr[k * sz + c] = list[k][off + c]; q.setAttribute(names[a], new THREE.BufferAttribute(arr, sz)); off += sz; }
+      q.computeBoundingBox(); q.computeBoundingSphere(); return q;
+    };
+    o.geometry = build('body');
     for (const side of [1, -1]) {
-      if (!door[side].length) continue; cut += door[side].length / 3;
-      const dm = new THREE.Mesh(shallow(door[side]), o.material); dm.castShadow = o.castShadow; dm.receiveShadow = o.receiveShadow; dm.layers.mask = o.layers.mask; dm.renderOrder = o.renderOrder;
+      if (!out[side].length) continue; cut += out[side].length / 3;
+      const twin = m => m.side === THREE.FrontSide ? (m._doorTwin || (m._doorTwin = Object.assign(m.clone(), { side: THREE.DoubleSide }))) : m;
+      const dm = new THREE.Mesh(build(side), multi ? o.material.map(twin) : twin(o.material)); dm.castShadow = o.castShadow; dm.receiveShadow = o.receiveShadow; dm.layers.mask = o.layers.mask; dm.renderOrder = o.renderOrder;
       dm.matrixAutoUpdate = false; dm.matrix.multiplyMatrices(pivInv[side], M); dm.frustumCulled = false; doors[side].pivot.add(dm); doors[side].parts.push(dm);
       if (o.onBeforeRender) dm.onBeforeRender = o.onBeforeRender;
     }

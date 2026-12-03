@@ -92,10 +92,39 @@ export class Walker {
     O.P = { kind: o.kind, a: 0, u: 0, hy: O.hy, fz: O.fz, t: 0 }; O.w = 1;
     this.y = o.floor; this.grounded = true; this.noClip = true; this.outStep(0);
   }
+  // Getting in: the same, backwards. A step or two up to the door (turning your back to the seat as you get there), down onto the seat, the legs
+  // swung in and round to face ahead; then done() (main.js: the driver takes over).
+  getIn(o, done) {
+    const from = { x: this.x, z: this.z, h: this.h };
+    this.getOut(o); const O = this.out; O.rev = true; O.done = done; O.stepT = 0; O.from = from;
+    const tx = o.seat.x + o.side.x * (O.slide + O.fz), tz = o.seat.z + o.side.z * (O.slide + O.fz);
+    O.appT = clamp(Math.hypot(tx - from.x, tz - from.z) / 1.3, 0.3, 0.9); O.t = 0; this.x = from.x; this.z = from.z; this.h = from.h; this.outStep(0);
+  }
   get gettingOut() { return !!this.out; }
+  get gettingIn() { return !!(this.out && this.out.rev); }
   outStep(dt) {
     const O = this.out, P = O.P; O.t += dt; this.t += dt; P.t = this.t; this.px = this.x; this.pz = this.z;
     const T1 = O.turnT, T2 = T1 + O.standT, bike = O.kind === 'bike';
+    if (O.rev) {
+      if (O.t < O.appT) {
+        // Walking up to the door: the recorded walk, turning round at the end, the get-in pose taking over.
+        const k = clamp(O.t / O.appT, 0, 1), ek = k * k * (3 - 2 * k), tx = O.seat.x + O.side.x * (O.slide + O.fz), tz = O.seat.z + O.side.z * (O.slide + O.fz);
+        this.x = O.from.x + (tx - O.from.x) * ek; this.z = O.from.z + (tz - O.from.z) * ek; this.y = O.floor;
+        const toward = Math.atan2(tx - O.from.x, tz - O.from.z), far = Math.hypot(tx - O.from.x, tz - O.from.z) > 0.3;
+        this.h = k < 0.55 && far ? O.from.h + wrapAngle(toward - O.from.h) * clamp(k / 0.25, 0, 1) : (far ? toward : O.from.h) + wrapAngle(O.h1 - (far ? toward : O.from.h)) * clamp((k - (far ? 0.55 : 0)) / (far ? 0.45 : 1), 0, 1);
+        this.speed = far ? 1.2 * Math.sin(Math.PI * Math.min(1, k * 1.05)) + 0.1 : 0; this.phase += this.speed * dt / (Mocap.ready ? Mocap.strideAt(Math.max(0.3, this.speed)) : 1.35) * Math.PI * 2;
+        this.vs = this.speed; this.vx = this.vz = this.vy = 0; this.down = 0; this.crouch = 0; this.air = 0;
+        P.a = 1; P.u = 1; O.w = clamp((k - 0.5) / 0.5, 0, 1);
+        this.pose(dt); return;
+      }
+      const te = Math.max(0, T2 - (O.t - O.appT)), a = clamp(te / T1, 0, 1), u = clamp((te - T1) / O.standT, 0, 1), ea = a * a * (3 - 2 * a), eu = u * u * (3 - 2 * u);
+      P.a = a; P.u = u; O.w = 1; this.speed = this.vs = 0; this.vx = this.vz = this.vy = 0;
+      this.h = O.h + wrapAngle(O.h1 - O.h) * ea;
+      const across = O.slide * ea + (bike ? 0.5 * eu : O.fz * eu);
+      this.x = O.seat.x + O.side.x * across; this.z = O.seat.z + O.side.z * across; this.y = O.floor;
+      if (te <= 0) { const d = O.done; this.out = null; this.noClip = false; this.pose(dt); if (d) d(); return; }
+      this.pose(dt); return;
+    }
     const a = clamp(O.t / T1, 0, 1), u = clamp((O.t - T1) / O.standT, 0, 1), s = O.stepT > 0 ? clamp((O.t - T2) / O.stepT, 0, 1) : 0;
     const ea = a * a * (3 - 2 * a), eu = u * u * (3 - 2 * u);
     P.a = a; P.u = u;
@@ -119,6 +148,7 @@ export class Walker {
   // (the ragdoll: body.js) and gets up with a recorded get-up; o: { vy (upwards), at: where the push lands ('legs' for a car, 'head' for a punch, 'chest',
   // 'pelvis'), hurt (gets up slowly) }. Knocking someone already down pushes the body along the ground.
   knockDown(vx, vz, o = {}) {
+    if (this.out) { this.out = null; this.noClip = false; }                         // (knocked over getting in or out: that is the end of it)
     const b = this.body;
     if (b && Moves.ready && this.active && b.rag !== false) {
       const sp = Math.hypot(vx, vz), at = o.at || 'chest', vy = o.vy ?? (at === 'legs' ? 1.0 + Math.min(2.2, sp * 0.1) : 1.1);
