@@ -12,7 +12,7 @@ import { Moves } from './moves.js';
 import { Body } from './body.js';
 import { groundAt, isWater, coastX, WORLD_LIM, QUAYS, onQuay } from './world.js';
 import { pushFromWater } from './rivercourse.js';
-import { queryColliders, EDGE } from './city.js';
+import { queryColliders, EDGE, padAt } from './city.js';
 import { clamp, damp, lerp, wrapAngle } from './util.js';
 
 // Everything that is seen from inside a building (camera layer 1) is also on the default layer: the character, the guns and the sparks are the same
@@ -23,6 +23,7 @@ const RAD = 0.34, GRAV = 15, JUMP = 5.0, NOMOVE = { mx: 0, my: 0, sprint: false,
 // On a roof the solid things are its lift room (on a turned roof of the new city, a circle round it) and whatever stands on it (a helicopter: main.js
 // puts its body in roof.things as circles).
 const _rg = { y: 0, kind: 'tile', grass: false };
+const _pg = { y: 0, kind: 'tile', grass: false, mu: 1, drag: 0 };          // (the ground on a step: stone)
 function roofSolids(R, out) { out.length = 0; if (R.hut) { if (R.frame) { const [x, z] = toWorld(R, (R.hut.x0 + R.hut.x1) / 2, (R.hut.z0 + R.hut.z1) / 2); out.push({ type: 'circ', x, z, r: 2.0 }); } else out.push({ type: 'box', x0: R.hut.x0, x1: R.hut.x1, z0: R.hut.z0, z1: R.hut.z1 }); } if (R.things) for (const t of R.things) out.push(t); return out; }
 const found = [], _fp = new THREE.Vector3(), _kv = new THREE.Vector3(), _kk = new THREE.Vector3();
 const FISTS = /^(jab|cross|hook|body|haymaker|combo|guard)/;
@@ -53,7 +54,14 @@ export class Walker {
   }
   get bodyY() { return this.y + 0.9; }
   // (in a building: the floor, or the step or gallery under the feet; on a ladder: the rung; on a roof (roofs.js): the roof)
-  gnd(x, z) { return this.interior ? this.interior.ground(x, z, this.y) : this.climbY != null ? (_rg.y = this.climbY, _rg) : this.roof ? (_rg.y = this.roof.y, _rg) : groundAt(x, z); }          // (in a building: the floor, or the step or gallery under the feet)
+  gnd(x, z) {
+    if (this.interior) return this.interior.ground(x, z, this.y);                             // (in a building: the floor, or the step or gallery under the feet)
+    if (this.climbY != null) return (_rg.y = this.climbY, _rg);
+    if (this.roof) return (_rg.y = this.roof.y, _rg);
+    const g = groundAt(x, z), p = padAt(x, z, (Number.isFinite(this.y) ? this.y : g.y) + 0.5);          // (the steps up to a bank: one at a time, as they come)
+    if (p != null && p > g.y) { _pg.y = p; return _pg; }
+    return g;
+  }          // (in a building: the floor, or the step or gallery under the feet)
   worldVel() { return [this.vx, this.vz]; }
   // The character: one of the real people (people.js). The stick figure animates; until the real model has loaded (or if it cannot be loaded)
   // the smooth made-up figure stands in.
@@ -172,6 +180,7 @@ export class Walker {
     if (this.interior) this.interior.solids(p.x, p.z, r + 1.2, found); else if (this.roof) roofSolids(this.roof, found); else queryColliders(p.x, p.z, r + 1.2, found);
     let moved = false;
     for (const c of found) {
+      if (c.pad != null) continue;                                                                  // (steps: the ground's height, not a wall)
       if (c.type === 'box') { const qx = clamp(p.x, c.x0, c.x1), qz = clamp(p.z, c.z0, c.z1), dx = p.x - qx, dz = p.z - qz, d = Math.hypot(dx, dz); if (d >= r || d < 1e-4) continue; p.x += dx / d * (r - d); p.z += dz / d * (r - d); moved = true; }
       else { const dx = p.x - c.x, dz = p.z - c.z, d = Math.hypot(dx, dz), rr = r + c.r; if (d >= rr || d < 1e-5) continue; p.x += dx / d * (rr - d); p.z += dz / d * (rr - d); moved = true; }
     }
@@ -324,6 +333,7 @@ export class Walker {
     else if (this.climbY != null) found.length = 0;
     else queryColliders(this.x, this.z, RAD + 1.2, found);
     for (const c of found) {
+      if (c.pad != null) continue;                                                          // (a step: the ground's height under the feet (gnd), one at a time, not a wall)
       if (c.type === 'box') {
         const qx = clamp(this.x, c.x0, c.x1), qz = clamp(this.z, c.z0, c.z1); let dx = this.x - qx, dz = this.z - qz, d = Math.hypot(dx, dz);
         if (d >= RAD) continue;
@@ -380,7 +390,7 @@ export class FootCamera {
       const t = i / 8, px = _t.x + (bx + rx) * t, pz = _t.z + (bz + rz) * t, py = _t.y + sp * dist * t;
       if (w.interior) w.interior.solids(px, pz, 0.7, found, py - 0.9); else if (w.roof) roofSolids(w.roof, found); else queryColliders(px, pz, 0.7, found);          // (indoors, only what reaches up to the camera: not a bench or a counter below it)
       let hit = w.interior ? !w.interior.inside(px, pz, 0.25) || py > w.interior.ceil() - 0.2 : false;
-      for (const c of found) { if (c.type === 'box' && px > c.x0 - 0.35 && px < c.x1 + 0.35 && pz > c.z0 - 0.35 && pz < c.z1 + 0.35) hit = true; else if (c.type === 'circ' && Math.hypot(px - c.x, pz - c.z) < c.r + 0.2 && c.r > 0.9) hit = true; }
+      for (const c of found) { if (c.type === 'box' && c.pad == null && px > c.x0 - 0.35 && px < c.x1 + 0.35 && pz > c.z0 - 0.35 && pz < c.z1 + 0.35) hit = true; else if (c.type === 'circ' && Math.hypot(px - c.x, pz - c.z) < c.r + 0.2 && c.r > 0.9) hit = true; }
       if (hit || py < w.gnd(px, pz).y + 0.25) { k = Math.max(w.interior ? 0.07 : 0.12, (i - 1) / 8); break; }
     }
     this.cur = this.init ? damp(this.cur, k, k < this.cur ? 18 : 3, dt) : k; this.init = true;

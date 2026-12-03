@@ -145,7 +145,7 @@ export function surface(name) {
 // oiled oak floor only a little, a warehouse's concrete hardly at all; cr: how blurred its reflections are)
 const LOOK = {
   petrol: ['vinyl', 'plaster', 'ceiling', { clearcoat: 0.12, cr: 0.35, rough: 1 }], shop: ['vinyl', 'plaster', 'ceiling', { clearcoat: 0.12, cr: 0.35, rough: 1 }],
-  jeweller: ['granite', 'plaster', 'ceiling', { clearcoat: 0.38, cr: 0.22, rough: 0.65 }], bank: ['marble', 'plaster', 'ceiling', { clearcoat: 0.4, cr: 0.22, rough: 0.65 }],
+  jeweller: ['granite', 'plaster', 'ceiling', { clearcoat: 0.38, cr: 0.22, rough: 0.65 }], bank: ['marble', 'ashlar', 'plaster', { clearcoat: 0.4, cr: 0.22, rough: 0.65, glow: 0.25 }],
   museum: ['oak', 'plaster', 'ceiling', { clearcoat: 0.15, cr: 0.4, rough: 0.9 }], gym: ['gymfloor', 'plaster', 'concrete', { clearcoat: 0.05, cr: 0.5, rough: 1 }],
   police: ['epoxy', 'block', 'concrete', { clearcoat: 0.22, cr: 0.3, rough: 0.9 }],
   liquor: ['vinyl', 'plaster', 'ceiling', { clearcoat: 0.12, cr: 0.35, rough: 1 }], electronics: ['epoxy', 'plaster', 'ceiling', { clearcoat: 0.25, cr: 0.3, rough: 0.8 }],
