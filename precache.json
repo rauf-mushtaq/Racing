@@ -148,6 +148,7 @@
   "src/buskers.js",
   "src/carModel.js",
   "src/cardetail.js",
+  "src/cardoors.js",
   "src/chasemusic.js",
   "src/city.js",
   "src/clouds.js",

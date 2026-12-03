@@ -94,6 +94,7 @@ import { SPOTS } from './buskers.js';
 import { Story, GANGS } from './story.js';
 import { NET, laneSpot, EDGES as NET_EDGES } from './roadnet.js';
 import { hookBridges } from './newcity.js';
+import { fitDoors, setDoor } from './cardoors.js';
 
 // Test and debugging hooks (window.__game, __cam, __freeze, __noRender, __fixedRes) exist only when the page is opened with ?debug
 const DEBUG = new URLSearchParams(location.search).has('debug');
@@ -602,11 +603,19 @@ const blend = { t: 1, dur: 0.7, pos: new THREE.Vector3(), quat: new THREE.Quater
 function beginBlend(dur = 0.7) { blend.t = 0; blend.dur = dur; blend.pos.copy(camera.position); blend.quat.copy(camera.quaternion); blend.fov = camera.fov; }
 function enterCar() {
   if (!game.onFoot || game.state !== 'free' || walker.interior) return false;
+  if (walker.gettingIn) return true;
   if (!nearCar()) { const t = carToTake(); return t ? takeCar(t) : false; }
   getIn();
   return true;
 }
+// Getting in: seen when you do it yourself (the button: animIn), the door opening as you walk up to it (climbIn); straight in otherwise (a car you have
+// just bought or chosen, or when there is no room by the door).
+let animIn = false;
 function getIn() {
+  if (animIn && game.onFoot && climbIn(carMesh, car.x, car.z, car.h)) return;
+  seatIn();
+}
+function seatIn() {
   beginBlend(); game.onFoot = false; walker.show(false); arsenal.holster(); arsenal.clear(); if (officers) officers.standDown(); audio.door(); audio.init();
   camYaw = car.h; camInit = false; game.head = null; setState('free'); applyVolume();
 }
@@ -818,6 +827,7 @@ function useCar(mesh, spec, ox, oz, h) {
   if (car.s !== spec) car.setSpec(spec);
   const o = mesh.userData.cgOff || 0; car.reset(ox - Math.sin(h) * o, oz - Math.cos(h) * o, h); carY = groundAt(car.x, car.z).y; car.baseY = carY;
   car.muzzleZ = mesh === gtMesh ? 2.46 : (mesh.userData.muzzleZ ?? 2.56); if (seated) seated.mount(carMesh); game.head = null; applyAids();
+  if (mesh.userData.doors === undefined) setTimeout(() => { if (carMesh === mesh) fitDoors(mesh); }, 900);          // (its doors cut out ahead of time, not as you open one: cardoors.js)
 }
 function takeCar(T) {
   const { what, ref: t } = T;
@@ -935,7 +945,42 @@ function climbOut(kind, mesh, cx, cz, h) {
     return true;
   }
   walker.getOut(o); walker.show(true);
+  if (kind === 'car') swingDoor(mesh, side, 1.3);
   return true;
+}
+// Getting in (walker.getIn): which side (the one you are standing on, if there is room by its door; else the other), up to the door, in.
+function climbIn(mesh, cx, cz, h) {
+  const ud = mesh && mesh.userData, cp = ud && ud.cockpit;
+  if (!cp || ud.bike || !walker.person || !walker.active || !Mocap.ready || walker.interior || walker.roof || walker.ragdoll || walker.downT > 0 || walker.climbY != null) return false;
+  const hip = cp.seat && cp.seat.hip ? _sx.copy(cp.seat.hip) : null; if (!hip) return false;
+  const lx = hip.x; mesh.updateMatrixWorld(true); (ud.body || mesh).localToWorld(hip);
+  const L = [Math.cos(h), -Math.sin(h)], reach = Math.abs(lx) + 1.1, at = s => [cx + L[0] * s * reach, cz + L[1] * s * reach];
+  let side = Math.sign((walker.x - cx) * L[0] + (walker.z - cz) * L[1]) || 1;
+  if (!roomAt(...at(side))) { side = -side; if (!roomAt(...at(side))) return false; }
+  const slide = Math.sign(lx) === side || Math.abs(lx) < 0.1 ? 0.12 : Math.abs(lx) * 2 + 0.12;
+  const [fx, fz] = at(side), o = { kind: 'car', seat: { x: hip.x, y: hip.y, z: hip.z }, h, side: { x: L[0] * side, z: L[1] * side }, floor: walker.gnd(fx, fz).y, slide };
+  arsenal.holster(); arsenal.clear();
+  walker.getIn(o, () => { if (carMesh === mesh && game.onFoot) seatIn(); });
+  const O = walker.out; if (!O) return false;
+  swingDoor(mesh, side, O.appT + O.turnT + O.standT + 0.05, Math.max(0, O.appT - 0.45));
+  return true;
+}
+// The doors (cardoors.js): one opens, stays open while you get in or out, and shuts behind you (with a thunk).
+const doorAnims = [];
+function swingDoor(mesh, side, hold, delay = 0) {
+  const D = fitDoors(mesh); if (!D || !D[side]) return;
+  let a = doorAnims.find(d => d.mesh === mesh && d.side === side); if (!a) doorAnims.push(a = { mesh, side, k: D[side].k });
+  a.hold = hold + delay; a.delay = delay;
+}
+function updateDoors(dt) {
+  for (let i = doorAnims.length - 1; i >= 0; i--) {
+    const a = doorAnims[i]; a.hold -= dt; a.delay -= dt;
+    if (a.delay > 0) continue;
+    const want = a.hold > 0 ? 1 : 0, k0 = a.k;
+    a.k = want ? Math.min(1, a.k + dt * 2.6) : Math.max(0, a.k - dt * 3.4);
+    setDoor(a.mesh, a.side, a.k);
+    if (!want && a.k === 0) { doorAnims.splice(i, 1); if (k0 > 0) audio.door(); }
+  }
 }
 input.on('use', () => {
   if (life && life.open) { life.close(); return; }                                                                                                       // (a shop's card open: the button shuts it)
@@ -948,7 +993,7 @@ input.on('use', () => {
   if (game.onFoot && game.climb) return;
   if (game.onFoot && walker.roof) { const T = carToTake(); if (T) { takeCar(T); return; } const w = wayDown(walker.roof, walker.x, walker.z); if (w === 'ladder') startClimb(walker.roof, -1); else if (w) offRoof(walker.roof, w); return; }
   if (game.onFoot && !nearCar()) { const L = ladderNear(walker.x, walker.z); if (L) { startClimb(L, 1); return; } }
-  if (game.onFoot) { const v = !nearCar() ? venueNear(walker.x, walker.z, 3.6) : null; if (v) enterVenue(v); else if (!enterCar()) { const b = buildingNear(); if (b) enterVenue(b); else hud.toast('GET CLOSER TO A CAR', 1.0); } } else leaveCar();
+  if (game.onFoot) { const v = !nearCar() ? venueNear(walker.x, walker.z, 3.6) : null; animIn = true; let inCar; try { inCar = !v && enterCar(); } finally { animIn = false; } if (v) enterVenue(v); else if (!inCar) { const b = buildingNear(); if (b) enterVenue(b); else hud.toast('GET CLOSER TO A CAR', 1.0); } } else leaveCar();
 });
 // Circles for the walker to bump into: your own car, the traffic and the parked cars near it.
 const _obs = [], _pool = Array.from({ length: 80 }, () => ({ x: 0, z: 0, r: 1 }));
@@ -1821,7 +1866,7 @@ function updatePrompt() {
     else if (game.inside && visit && visit.active) txt = visit.prompt;
     else if (game.inside && heist && heist.active) txt = heist.prompt === 'LEAVE' ? 'LEAVE' : heist.prompt;
     else if (game.craft) txt = game.craft.canLeave() ? '' : 'GET OUT';
-    else if (game.onFoot && game.climb) txt = '';
+    else if (game.onFoot && (game.climb || walker.gettingOut)) txt = '';                                     // (climbing, or getting in or out of the car: nothing to press)
     else if (game.onFoot && walker.roof) { const T = carToTake(); if (T) txt = promptFor(T); else { const w = wayDown(walker.roof, walker.x, walker.z); txt = w === 'ladder' ? 'CLIMB DOWN THE LADDER' : w === 'lift' ? 'TAKE THE LIFT DOWN' : w === 'stair' ? 'TAKE THE STAIRS DOWN' : ''; } }
     else if (game.onFoot && !nearCar() && ladderNear(walker.x, walker.z)) txt = 'CLIMB THE LADDER';
     else if (game.onFoot) { if (nearCar()) txt = 'GET IN'; else { const v = venueNear(walker.x, walker.z, 3.6); if (v && VENUE_TYPES[v.kind]) txt = 'ENTER ' + VENUE_TYPES[v.kind].name; else { const T = carToTake(); if (T) txt = promptFor(T); else { const b = buildingNear(); if (b) txt = 'ENTER ' + VENUE_TYPES[b.kind].name; } } } }
@@ -1950,6 +1995,7 @@ function tickBody(dt) {
     traffic.extra = extraCars.length ? extraCars : null; traffic.mine = left;
     prof.mark('physics');
     if (foot) footUpdate(dt, raw);
+    if (doorAnims.length) updateDoors(dt);
     prof.mark('foot');
     if (life) life.update(dt);
     // (the sound never stops the game: anything going wrong in it is reported once and the frame carries on)
