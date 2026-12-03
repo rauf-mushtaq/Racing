@@ -1759,7 +1759,7 @@ function updateCamera(dt, pose) {
     for (let k = 0; k < 5; k++) {
       const cx = pose.x - Math.sin(camYaw) * dist, cz = pose.z - Math.cos(camYaw) * dist;
       queryColliders(cx, cz, 0.6, camQuery);
-      if (!camQuery.some(c => c.type === 'box' && cx > c.x0 - 0.4 && cx < c.x1 + 0.4 && cz > c.z0 - 0.4 && cz < c.z1 + 0.4)) break;
+      if (!camQuery.some(c => c.type === 'box' && c.pad == null && cx > c.x0 - 0.4 && cx < c.x1 + 0.4 && cz > c.z0 - 0.4 && cz < c.z1 + 0.4)) break;
       dist *= 0.7;
     }
     camPos.set(pose.x - Math.sin(camYaw) * dist, carY + ht, pose.z - Math.cos(camYaw) * dist);

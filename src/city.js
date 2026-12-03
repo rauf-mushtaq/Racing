@@ -54,6 +54,14 @@ function removeColliders(list) {
   for (const c of list) cellsOf(c, k => { const a = grid.get(k); if (!a) return; const i = a.indexOf(c); if (i >= 0) a.splice(i, 1); if (!a.length) grid.delete(k); });
 }
 export { addCollider, removeColliders };
+// Raised ground for someone on foot (the steps and the podium in front of a bank or a museum): the top of the highest one under (x, z) that is no higher
+// than maxY (where the feet are, and a step up), or null.
+const _pq = [];
+export function padAt(x, z, maxY) {
+  queryColliders(x, z, 0.01, _pq); let best = null;
+  for (const c of _pq) if (c.pad != null && c.pad <= maxY && (best == null || c.pad > best) && x >= c.x0 && x <= c.x1 && z >= c.z0 && z <= c.z1) best = c.pad;
+  return best;
+}
 export const colliderCount = () => { let n = 0; for (const a of grid.values()) n += a.length; return n; };       // (for the tests: nothing may be left in the street by a region that is gone)
 // Street furniture that can be smashed. Each such collider carries `brk` (what it is and which instance of its instanced mesh);
 // breaking one hides that instance, removes the collider and remembers it, so it stays broken when the region streams back in.
@@ -189,6 +197,32 @@ function macro(mat, scale, amount) {
         diffuseColor.rgb *= 1.0 + clamp(m, -1.0, 1.0) * ${amount.toFixed(2)}; }`);
   };
   mat.customProgramCacheKey = () => 'macro' + scale;
+  return mat;
+}
+// A road that has been driven on for years (on top of the texture, which repeats every few metres): from where each point is in the world, so it never
+// repeats and is the same every time you pass. Broad paler and darker stretches where the tarmac has faded unevenly; patches where it has been dug up
+// and filled in (a rectangle of newer, darker tarmac with a sealed edge, in about one stretch in ten); dark oil drips; and a scatter of pale grit.
+function roadWear(mat) {
+  const prev = mat.onBeforeCompile, key = Object.prototype.hasOwnProperty.call(mat, 'customProgramCacheKey') ? mat.customProgramCacheKey() : '';
+  mat.onBeforeCompile = (sh, r) => {
+    if (prev) prev.call(mat, sh, r);
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vRwW;').replace('#include <project_vertex>', '#include <project_vertex>\nvRwW = (modelMatrix * vec4(transformed, 1.0)).xyz;');
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
+varying vec3 vRwW;
+float rwH(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+float rwN(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(rwH(i), rwH(i + vec2(1, 0)), f.x), mix(rwH(i + vec2(0, 1)), rwH(i + vec2(1, 1)), f.x), f.y); }`)
+      .replace('#include <map_fragment>', `#include <map_fragment>
+      { vec2 wp = vRwW.xz;
+        float fade = rwN(wp * 0.03) * 0.55 + rwN(wp * 0.13 + 7.1) * 0.3 + rwN(wp * 0.6 + 3.3) * 0.15;
+        vec2 sz = vec2(9.0, 4.2), c = floor(wp / sz), f = fract(wp / sz); float h = rwH(c + 0.5), e = rwH(c + 9.5);
+        vec2 lo = vec2(0.08 + 0.2 * e, 0.12 + 0.15 * h), hi = vec2(0.92 - 0.25 * h, 0.88 - 0.2 * e);
+        float inP = h > 0.9 ? step(lo.x, f.x) * step(f.x, hi.x) * step(lo.y, f.y) * step(f.y, hi.y) : 0.0;
+        float edge = inP * (1.0 - smoothstep(0.0, 0.012, min(min(f.x - lo.x, hi.x - f.x) * sz.x, min(f.y - lo.y, hi.y - f.y) * sz.y) - 0.035));
+        float oil = smoothstep(0.8, 0.93, rwN(wp * 1.3 + 1.7)) * smoothstep(0.45, 0.7, rwN(wp * 0.09 + 5.0));
+        float grit = step(0.985, rwH(floor(wp * 22.0)));
+        diffuseColor.rgb *= (0.86 + 0.3 * fade) * mix(1.0, 0.74, inP) * (1.0 + 0.35 * edge) * (1.0 - 0.22 * oil * (1.0 - inP)) * (1.0 + 0.4 * grit); }`);
+  };
+  mat.customProgramCacheKey = () => key + '|wear';
   return mat;
 }
 // Wet weather: puddles. Where a patch of tarmac is flooded, its roughness drops to that of still water (so the ray-traced reflections
@@ -461,7 +495,7 @@ export class City {
     }), ...fx, f);
     // Road and pavement materials come from these so that the bridges (which must not be cut by the river) can have their own copies.
     const makeWalk = () => { const w = macro(std({ color: 0xc2b8b4, map: con.map, normalMap: con.normalMap, roughness: TOD.wet ? 0.62 : 0.92, envMapIntensity: TOD.wet ? 1.5 : 1 }), 0.06, 0.3); attachSSR(w, { range: 70, rough: 0.7 }); puddles(w, 0.35, 'walk'); return w; };
-    const makeAsphalt = () => { const a = macro(std({ color: new THREE.Color(TOD.road).multiplyScalar(TOD.wet ? 1 : 0.78), map: asp.map, roughnessMap: asp.roughnessMap, normalMap: asp.normalMap, normalScale: TOD.wet ? new THREE.Vector2(0.4, 0.4) : new THREE.Vector2(0.55, 0.55), roughness: TOD.wet ? 0.4 : 0.79, metalness: 0, envMapIntensity: TOD.wet ? 2.0 : 0.85 }), 0.045, 0.35); attachSSR(a, { range: 90, rough: 0.64 }); puddles(a, 0.6, 'road'); return a; };
+    const makeAsphalt = () => { const a = roadWear(macro(std({ color: new THREE.Color(TOD.road).multiplyScalar(TOD.wet ? 1 : 0.78), map: asp.map, roughnessMap: asp.roughnessMap, normalMap: asp.normalMap, normalScale: TOD.wet ? new THREE.Vector2(0.4, 0.4) : new THREE.Vector2(0.55, 0.55), roughness: TOD.wet ? 0.4 : 0.79, metalness: 0, envMapIntensity: TOD.wet ? 2.0 : 0.85 }), 0.045, 0.35)); attachSSR(a, { range: 90, rough: 0.64 }); puddles(a, 0.6, 'road'); return a; };
     this.makeWalk = makeWalk; this.makeAsphalt = makeAsphalt;
     const a2c = Q.msaa > 0;
     const m = this.mat = {
@@ -1103,6 +1137,9 @@ export class City {
     { const [ax, az] = this.facePt(b, f, -E - 2, 0), [bx, bz] = this.facePt(b, f, E + 2, 6); this.clearTrees(ctx, Math.min(ax, bx), Math.min(az, bz), Math.max(ax, bx), Math.max(az, bz)); }
     // The steps and the podium.
     for (let k = 0; k < 3; k++) box(G.plain, -E - 0.6 + k * 0.15, E + 0.6 - k * 0.15, 0, 4.2 - k * 0.42, y0 + k * 0.333, y0 + (k + 1) * 0.333, shade(0.96 - k * 0.02));
+    // (and something to walk up: each step is ground at its own height for anyone on foot, `pad`, and a low wall to a car; see padAt)
+    { const lift = ctx.hilly ? ctx.base : (ctx.baseY || 0);                                    // (on a hill the building, its steps too, stands at the plot's height)
+      for (let k = 0; k < 3; k++) { const [ax, az] = this.facePt(b, f, -E - 0.6 + k * 0.15, 0), [bx, bz] = this.facePt(b, f, E + 0.6 - k * 0.15, 4.2 - k * 0.42); addCollider({ type: 'box', x0: Math.min(ax, bx), z0: Math.min(az, bz), x1: Math.max(ax, bx), z1: Math.max(az, bz), pad: lift + y0 + (k + 1) * 0.333 }, ctx.colliders); } }
     const under = (t0, t1, o0, o1, y, c) => { const [ax, az] = this.facePt(b, f, t0, o0), [bx, bz] = this.facePt(b, f, t1, o1); G.plain.ceil(Math.min(ax, bx), Math.min(az, bz), Math.max(ax, bx), Math.max(az, bz), y, 4, c); };     // (box() makes no underside)
     // The columns.
     const n = 6, step = W / (n - 1), oC = 1.85, H0 = yP, H1 = CURB + 10.2, flutes = 20;
