@@ -385,14 +385,26 @@ function Get-Engine([string]$ScHome, [string]$Want) {
 
 # ------------------------------------------------------------------ City Sample
 
+# One of City Sample's city maps (Small_City_LVL or Big_City_LVL) in a project, as the engine names it (/Game/Map/Small_City_LVL), or $null.
+# Usually it is in Content\Map, but a version of City Sample may keep it in another folder, so the rest of Content is searched too (a few levels).
+function Find-CityMap([string]$Dir, [string]$Name) {
+    $content = Join-Path $Dir 'Content'
+    if (Test-Path -LiteralPath (Join-Path $content ('Map\' + $Name + '.umap'))) { return ('/Game/Map/' + $Name) }
+    if (-not (Test-Path -LiteralPath $content -PathType Container)) { return $null }
+    $f = @(Get-ChildItem -LiteralPath $content -Filter ($Name + '.umap') -File -Recurse -Depth 4 -ErrorAction SilentlyContinue | Select-Object -First 1)
+    if ($f.Count -eq 0) { return $null }
+    $rel = $f[0].FullName.Substring($content.Length).TrimStart('\', '/') -replace '\\', '/'
+    return ('/Game/' + ($rel -replace '\.umap$', ''))
+}
+
 function Test-CitySample([string]$UProject) {
     if (-not $UProject -or -not (Test-Path -LiteralPath $UProject -PathType Leaf)) { return $false }
     $dir = Split-Path -Parent $UProject
-    return (Test-Path -LiteralPath (Join-Path $dir 'Content\Map\Small_City_LVL.umap'))
+    return [bool]((Find-CityMap $dir 'Small_City_LVL') -or (Find-CityMap $dir 'Big_City_LVL'))
 }
 
 function Find-CitySample([string[]]$Extra) {
-    # A City Sample project: a .uproject next to Content\Map\Small_City_LVL.umap, in the usual places (Documents\Unreal Projects, the
+    # A City Sample project: a .uproject with City Sample's city map in its Content (Find-CityMap), in the usual places (Documents\Unreal Projects, the
     # top two folder levels of each drive) or one named by -Project, SC_PROJECT or last time.
     foreach ($p in @($Extra)) {
         if (-not $p) { continue }
@@ -589,8 +601,9 @@ function Invoke-Main {
 
         if ($NoPlay -or $Unattended) { Say 'Set up. (Not starting the game.)' Green; return 0 }
         $step = 'starting the game'
-        $map = '/Game/Map/Small_City_LVL'
-        if ($Big) { $map = '/Game/Map/Big_City_LVL' }
+        $pdir = Split-Path -Parent $up
+        $map = Find-CityMap $pdir 'Small_City_LVL'
+        if ($Big -or -not $map) { $big2 = Find-CityMap $pdir 'Big_City_LVL'; if ($big2) { $map = $big2 } }
         Title 'Starting Sunset City'
         Say 'The first time, the engine prepares City Sample''s shaders and data before the city appears: that can take a long time.'
         Say 'Keys: WASD and the mouse, C gets in and out of cars, left mouse shoots, right mouse aims, E holds up a shop, F10 graphics, F1 the keys.'
