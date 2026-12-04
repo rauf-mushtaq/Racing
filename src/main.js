@@ -121,6 +121,10 @@ setTexScale(Q.tex);
 // setting; the adaptive resolution below only ever steps down from there.
 const basePR = Math.min(Math.min(devicePixelRatio || 1, Q.dpr) * Q.renderScale, 3);
 let resScale = 1;
+// The frame rate aimed for: Settings > Frame rate target (60 to 240 a second), but never more than the screen shows (the browser draws at most one frame
+// per refresh, measured in index.html). Above 60 the resolution may drop further and the performance guard turns effects off sooner, to get there.
+const fpsGoal = () => Math.min(settings.fpsTarget || 60, 1000 / (window.__refreshMs ? window.__refreshMs() : 1000 / 60));
+const resFloor = () => (fpsGoal() > 100 ? 0.5 : 0.6);
 
 const scene = new THREE.Scene();
 CONTACT.noMaps = !Q.shadows;          // (no shadow maps: the soft patches under people, walker.js, are all the shadow they have)
@@ -235,6 +239,7 @@ const GPU_LADDER = [
   { name: 'AMBIENT OCCLUSION', on(v) { if (aoPass) { aoPass.enabled = v; grade.uniforms.uAO.value = v ? 0.9 : 0; } }, has: () => !!aoPass },
   { name: 'WINDOW DEPTH', on(v) { FACADE.pom.value = v ? 1 : 0; }, has: () => FACADE.pom.value > 0 },          // (the parallax in the facades, city.js)
   { name: 'DISTANT DETAIL', on(v) { const k = v ? 1 : 0.62; Q.detailR = DIST0.detailR * k; Q.treeR = DIST0.treeR * k; Q.scatR = DIST0.scatR * k; }, has: () => true },   // (the city and terrain read these every update)
+  { name: 'GLOW', on(v) { bloom.enabled = v; }, has: () => !!bloom },          // (last: the lights and the sun lose their glow, so only when everything else is already off)
 ].filter(st => st.has());
 const CPU_LADDER = [
   { name: 'FEWER OFFICERS', on(v) { if (officers) officers.cap = v ? officers.fullCap : Math.max(2, Math.ceil(officers.fullCap / 2)); } },
@@ -454,7 +459,7 @@ function setupProbe() {
 }
 function updateProbe(pose) {
   if (!probe) return;
-  if (probe.frame++ % Q.probeEvery) return;
+  if (probe.frame++ % (Q.probeEvery * (fpsGoal() > 100 ? 2 : 1))) return;          // (half as often when aiming above 100 frames a second)
   const { cam, rt } = probe;
   cam.position.set(pose.x, carY + 0.9, pose.z); cam.updateMatrixWorld(true);
   const face = probe.face; probe.face = (face + 1) % 6;
@@ -530,7 +535,7 @@ function applyWeather() {
     if (weather.wet < 0) applyWetness(on || TOD.wet ? 1 : 0);
     WETNESS.damp.value = on && !TOD.wet ? 1 : 0; WETNESS.rip.value = on ? 1 : 0;
   }
-  if (scene.fog) scene.fog.density = TOD.fogDensity * (on ? 1.7 : 1);
+  if (scene.fog) scene.fog.density = TOD.fogDensity * (Q.haze ?? 1) * (on ? 1.7 : 1);
   audio.rain(on ? 0.05 : 0);
 }
 function applyAids() {
@@ -1968,7 +1973,7 @@ function frame(now) {
   tick(dt);
   if (bench.on) bench.sample(real, performance.now() - t0);
   const st = game.state;
-  if (st === 'free' || st === 'race' || st === 'countdown') applyGuard(guard.sample(dt * 1000, performance.now() - t0, resScale <= 0.64));
+  if (st === 'free' || st === 'race' || st === 'countdown') applyGuard(guard.sample(dt * 1000, performance.now() - t0, resScale <= resFloor() + 0.04));
 }
 const lastInfo = { calls: 0, tris: 0, geo: 0, tex: 0 };
 function tick(dt) { prof.begin(); tickBody(dt); prof.end(); }
@@ -2039,7 +2044,7 @@ function tickBody(dt) {
     if ((st === 'free' && !game.chaseOn) || st === 'race') checkDiscoveries();
     updatePrompt();
   }
-  city.update(F.x, F.z, st === 'paused' || st === 'map' ? 2 : 3.5);
+  city.update(F.x, F.z, st === 'paused' || st === 'map' ? 2 : Math.min(3.5, 300 / fpsGoal()));          // (building the streets ahead: a slice of each frame, smaller at a high frame rate)
   updateWater(dt);
   terrain.update(dt, F.x, F.z, st === 'paused' || st === 'map' ? 1.5 : 3);
   structures.update(F.x, F.z); towns.update(F.x, F.z, dt, performance.now() / 1000);
@@ -2099,15 +2104,16 @@ function tickBody(dt) {
     hud.drawMap(mapFocus(), traffic, game.route, game.next, game.waypoint, game.chaseOn || game.stopOn ? police : null);
   }
   if (game.chaseOn) hud.chase(st === 'paused' || st === 'map' ? null : police, game.clock || 0);
-  if (settings.fps && (game.fpsT = (game.fpsT || 0) + dt) > 0.5) { game.fpsT = 0; $('fps').textContent = `${Math.round(1000 / frameAvg)} FPS · ${renderer.domElement.width}×${renderer.domElement.height} · ${quality}${guard.level ? ' · eased ' + guard.gpu + '/' + guard.cpu : ''}\nJS ${prof.js.toFixed(1)} ms: ${prof.report()}\n${lastInfo.calls} draws · ${(lastInfo.tris / 1000).toFixed(0)}k tris · ${lastInfo.geo} geo · ${lastInfo.tex} tex\nray tracing ${Q.rtMode}${Q.gi ? '' : ', no bounce'}${Q.ssr ? '' : ', no reflections'}${SSR.enabled ? '' : ' (eased off)'} · ${Q.msaa}× MSAA`; }
+  if (settings.fps && (game.fpsT = (game.fpsT || 0) + dt) > 0.5) { game.fpsT = 0; $('fps').textContent = `${Math.round(1000 / frameAvg)} FPS (target ${Math.round(fpsGoal())}) · ${renderer.domElement.width}×${renderer.domElement.height} · ${quality}${guard.level ? ' · eased ' + guard.gpu + '/' + guard.cpu : ''}\nJS ${prof.js.toFixed(1)} ms: ${prof.report()}\n${lastInfo.calls} draws · ${(lastInfo.tris / 1000).toFixed(0)}k tris · ${lastInfo.geo} geo · ${lastInfo.tex} tex\nray tracing ${Q.rtMode}${Q.gi ? '' : ', no bounce'}${Q.ssr ? '' : ', no reflections'}${SSR.enabled ? '' : ' (eased off)'} · ${Q.msaa}× MSAA`; }
 
   // Adapt resolution every couple of seconds. This is done before drawing: resizing clears the
   // canvas, so doing it after the draw would flash a black frame each time.
   adaptT += dt;
   if (adaptT > 2 && !(DEBUG && window.__fixedRes)) {
     adaptT = 0;
-    if (frameAvg > 21 && resScale > 0.6) { resScale = Math.max(0.6, resScale * 0.9); resize(); }
-    else if (frameAvg < 14.5 && resScale < 1) { resScale = Math.min(1, resScale * 1.08); resize(); }
+    const goal = 1000 / fpsGoal(), floor = resFloor(); guard.setTarget(goal);          // (60 a second: down above 21 ms, up below 14.5)
+    if (frameAvg > goal * 1.26 && resScale > floor) { resScale = Math.max(floor, resScale * 0.9); resize(); }
+    else if (frameAvg < goal * 0.87 && resScale < 1) { resScale = Math.min(1, resScale * 1.08); resize(); }
   }
 
   prof.mark('hud');

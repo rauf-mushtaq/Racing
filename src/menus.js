@@ -123,6 +123,7 @@ export function initMenus(C) {
     { key: 'quality', label: 'Graphics', opts: [['ultra', 'Ultra'], ['high', 'High'], ['medium', 'Medium'], ['low', 'Low']], reload: true },
     { key: 'renderScale', label: 'Render scale', opts: [[0.75, '75%'], [1, '100%'], [1.25, '125%'], [1.5, '150%']], reload: true },
     { key: 'rt2', label: 'Ray tracing (reflections, bounced light)', opts: [['auto', 'Auto'], ['full', 'Full'], ['refl', 'Reflections'], ['off', 'Off']], reload: true },
+    { key: 'fpsTarget', label: 'Frame rate target<br><span class="hint">Above 60 the game lowers the resolution and effects to get there; capped at your screen\'s refresh rate</span>', opts: [[60, '60'], [120, '120'], [144, '144'], [200, '200'], [240, '240']] },
     { key: 'fps', label: 'FPS counter', opts: [[true, 'On'], [false, 'Off']] },
     { key: 'units', label: 'Speed', opts: [['kmh', 'km/h'], ['mph', 'mph']] },
     { key: 'handling', label: 'Driving', opts: [['arcade', 'Easy (arcade)'], ['sim', 'Realistic']] },

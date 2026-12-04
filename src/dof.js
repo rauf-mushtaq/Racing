@@ -1,4 +1,4 @@
-// Depth of field: what is near the player stays sharp and the far distance softens, the way a film lens focused on the character or the car renders a
+// Depth of field: what is near the player stays sharp and the far distance (hundreds of metres out) softens, the way a film lens focused on the character or the car renders a
 // street, and the bright lights out of focus bloom into soft discs (bokeh). One pass over the colour and depth the scene was drawn with: each pixel works
 // out how far out of focus it is from its depth, then gathers colour from a disc of 16 taps spread by a golden-angle spiral, weighting the bright taps
 // up (so a lamp makes a disc, not a smear) and refusing taps that are sharper than the pixel and nearer (so the car's edge does not bleed into the
@@ -11,10 +11,12 @@ const FRAG = `
   uniform sampler2D tColor, tDepth; uniform vec2 uRes; uniform float uNear, uFar, uFocus, uFarAmt, uNearAmt, uMaxR;
   varying vec2 vUv;
   float linZ(vec2 uv) { float d = texture2D(tDepth, uv).r; float z = d * 2.0 - 1.0; return 2.0 * uNear * uFar / (uFar + uNear - z * (uFar - uNear)); }
-  // 0 = sharp, 1 = as blurred as it gets: the distance beyond the focus softens gently, and what is much nearer than the focus (a lamp post close to the camera) too.
+  // 0 = sharp, 1 = as blurred as it gets: only the far distance softens (from uFarStart metres out, so the streets, the buildings around you and the
+  // skyline a few blocks away stay sharp), and what is much nearer than the focus (a lamp post close to the camera).
+  uniform float uFarStart;
   float coc(float z) {
     float r = z / uFocus;
-    return max(smoothstep(2.4, 14.0, r) * uFarAmt, smoothstep(0.55, 0.12, r) * uNearAmt);
+    return max(smoothstep(uFarStart, uFarStart * 4.0, z) * uFarAmt, smoothstep(0.55, 0.12, r) * uNearAmt);
   }
   void main() {
     float z = linZ(vUv), c = coc(z);
@@ -42,7 +44,7 @@ export class DOFPass extends Pass {
     this.camera = camera;
     this.material = new THREE.ShaderMaterial({
       uniforms: { tColor: { value: null }, tDepth: { value: null }, uRes: { value: new THREE.Vector2(1 / 1920, 1 / 1080) }, uNear: { value: camera.near }, uFar: { value: camera.far },
-        uFocus: { value: 6 }, uFarAmt: { value: opts.far ?? 0.8 }, uNearAmt: { value: opts.near ?? 0.6 }, uMaxR: { value: 7 } },
+        uFocus: { value: 6 }, uFarStart: { value: opts.farStart ?? 350 }, uFarAmt: { value: opts.far ?? 0.8 }, uNearAmt: { value: opts.near ?? 0.6 }, uMaxR: { value: 7 } },
       vertexShader: VERT, fragmentShader: FRAG, depthTest: false, depthWrite: false,
     });
     this.quad = new FullScreenQuad(this.material);

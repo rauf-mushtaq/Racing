@@ -6,6 +6,7 @@ const defaults = {
   quality: 'low',       // 'ultra' | 'high' | 'medium' | 'low': always Low when the game is opened (see below)
   renderScale: 1,       // 0.75 | 1 | 1.25 | 1.5 times the screen's pixel density
   fps: false,
+  fpsTarget: 60,        // the frame rate the game aims for (Settings): 60 | 120 | 144 | 200 | 240, never above what the screen refreshes at
   rt: true,             // (old on/off setting, used only if rt2 was never chosen)
   rt2: 'auto',          // ray tracing: 'auto' (off on an iPad or iPhone, where it showed coloured speckle) | 'full' | 'refl' (reflections only) | 'off'
   units: 'kmh',

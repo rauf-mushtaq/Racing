@@ -31,8 +31,12 @@ export class PerfGuard {
     this.downAfter = o.downAfter ?? 2;       // slow windows in a row before stepping down
     this.upAfter = o.upAfter ?? 8;           // fast windows in a row before stepping back up
     this.t = 0; this.n = 0; this.fSum = 0; this.jSum = 0; this.slow = 0; this.fast = 0; this.grace = o.grace ?? 4;
+    this.targetMs = 1000 / 60;
     this.stuck = 0; this.history = []; this.banned = { gpu: new Set(), cpu: new Set() }; this.lastUp = null; this.clock = 0;
   }
+  // The frame time aimed for (Settings > Frame rate target, never quicker than the screen refreshes): 60 a second is 16.7 ms, slow above 23 and
+  // with room to spare below 15.5, the defaults above; 200 a second is 5 ms, slow above 6.9 and with room below 4.65.
+  setTarget(ms) { if (Math.abs(ms - this.targetMs) < 0.05) return; this.targetMs = ms; this.slowMs = ms * 1.38; this.fastMs = ms * 0.93; this.slow = this.fast = this.stuck = 0; }
   // After a level load, a teleport or a change of mode the frames are not typical: ignore the next few seconds.
   pause(seconds = 4) { this.grace = Math.max(this.grace, seconds); this.t = this.n = this.fSum = this.jSum = 0; this.slow = this.fast = 0; }
   get level() { return this.gpu + this.cpu; }
@@ -43,7 +47,7 @@ export class PerfGuard {
     this.t += dt; this.n++; this.fSum += frameMs; this.jSum += jsMs;
     if (this.t < this.window) return null;
     const f = this.fSum / this.n, j = this.jSum / this.n; this.t = this.n = this.fSum = this.jSum = 0; this.lastF = f;
-    const cpuBound = j > 0.55 * f && j > 10;
+    const cpuBound = j > 0.55 * f && j > Math.min(10, this.targetMs * 0.6);
     if (f > this.slowMs) { this.slow++; this.fast = 0; } else if (f < this.fastMs) { this.fast++; this.slow = 0; this.stuck = 0; } else { this.slow = this.fast = 0; this.stuck = 0; }
     if (this.slow >= (cpuBound ? this.downAfter : this.downAfter + 1)) {          // (a slow picture first gets the resolution lowered, by the caller, which says when it is at its floor)
       if (cpuBound && this.cpu < this.maxCpu) return this.down('cpu');

@@ -11,6 +11,21 @@
 <link rel="apple-touch-icon" href="assets/icon-180.png">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="stylesheet" href="assets/fonts/fonts.css">
+<script>
+// The screen's refresh rate, measured while the page is still idle (the game's code is downloading): the browser shows at most one frame per
+// refresh, so a frame-rate target above it (Settings > Frame rate target) can never be met and must not make the game turn its graphics down
+// chasing it. The gaps between animation frames are never shorter than one refresh, so a low percentile of them is the refresh period.
+(function () {
+  var gaps = [], last = 0;
+  function f(t) { if (last) gaps.push(t - last); last = t; if (gaps.length < 90) requestAnimationFrame(f); }
+  requestAnimationFrame(f);
+  window.__refreshMs = function () {
+    if (gaps.length < 8) return 1000 / 60;
+    var g = gaps.slice().sort(function (a, b) { return a - b; });
+    return Math.max(1000 / 500, g[Math.floor(g.length * 0.2)]);
+  };
+})();
+</script>
 <script type="importmap">
 {
   "imports": {

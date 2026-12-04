@@ -41,4 +41,14 @@ const run = (g, seconds, frameMs, jsMs, floor = true) => { const out = []; for (
 { const g = new PerfGuard(4, 3, { grace: 0 });
   const r = run(g, 10, 300, 10, true);
   check('frames over a quarter of a second (a hitch) are not counted', r.length === 0); }
+// A frame rate target above 60 (Settings > Frame rate target): 200 a second is 5 ms a frame.
+{ const g = new PerfGuard(4, 3, { grace: 0 }); g.setTarget(1000 / 200);
+  check('aiming for 200: 120 a second (8.3 ms) is too slow, so the graphics step down', run(g, 20, 8.3, 2, true)[0] === 'gpu-down', JSON.stringify(g.history)); }
+{ const g = new PerfGuard(4, 3, { grace: 0 }); g.setTarget(1000 / 200);
+  check('aiming for 200 and getting 210: nothing happens', run(g, 60, 4.76, 1.5, true).length === 0); }
+{ const g = new PerfGuard(4, 3, { grace: 0 }); g.setTarget(1000 / 200);
+  const r = run(g, 12, 8.3, 6, true);
+  check('aiming for 200 with 6 ms of JavaScript a frame: it is the processor, so the CPU steps go first', r[0] === 'cpu-down', JSON.stringify(r)); }
+{ const g = new PerfGuard(4, 3, { grace: 0 }); g.setTarget(1000 / 60);
+  check('the target back at 60: the old thresholds (16.6 ms is fine)', run(g, 60, 16.6, 5).length === 0 && Math.abs(g.slowMs - 23) < 0.1 && Math.abs(g.fastMs - 15.5) < 0.1, JSON.stringify([g.slowMs, g.fastMs])); }
 console.log(failed ? `\n${failed} FAILED` : '\nall passed'); process.exit(failed ? 1 : 0);

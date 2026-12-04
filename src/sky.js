@@ -89,7 +89,7 @@ export function buildSky(scene, renderer, quality) {
   pm.dispose();
 
   // Fog colour matches the horizon haze.
-  scene.fog = new THREE.FogExp2(TOD.fog, TOD.fogDensity);
+  scene.fog = new THREE.FogExp2(TOD.fog, TOD.fogDensity * (Q.haze ?? 1));          // (thinner on the higher settings, which build the city further out: quality.js)
 
   const hemi = new THREE.HemisphereLight(TOD.hemiSky, TOD.hemiGround, TOD.hemiI);
   scene.add(hemi);
