@@ -28,7 +28,11 @@ function roofSolids(R, out) { out.length = 0; if (R.hut) { if (R.frame) { const 
 const found = [], _fp = new THREE.Vector3(), _kv = new THREE.Vector3(), _kk = new THREE.Vector3();
 const FISTS = /^(jab|cross|hook|body|haymaker|combo|guard)/;
 
-let blobMat = null, blobGeo = null;
+let blobMat = null, blobGeo = null, darkMap = null;
+// Contact shadows: on (interior.js, indoors, where the light is mostly the room's soft all-round light and casts almost no shadow; and wherever there are
+// no shadow maps at all, main.js) the soft patch under a person is darker, and each foot has its own small dark patch where it is on the floor.
+export const CONTACT = { in: false, noMaps: false };
+const _ft = new THREE.Vector3(), _tt = new THREE.Vector3();
 export class Walker {
   // opts.lite: for the police officers: no made-up stand-in figure, just the bare stick skeleton that animates the real model.
   constructor(scene, outfit = 'street', opts = {}) {
@@ -36,7 +40,7 @@ export class Walker {
     // A soft contact shadow, so the feet sit on the ground even with shadow maps off.
     if (!blobMat) { blobGeo = new THREE.PlaneGeometry(1.1, 1.1).rotateX(-Math.PI / 2); blobMat = new THREE.MeshBasicMaterial({ map: blobTex(), transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }); }
     this.blob = new THREE.Mesh(blobGeo, blobMat.clone()); this.blob.material.map = blobMat.map;
-    this.blob.renderOrder = 1; this.blob.visible = false; scene.add(this.blob); this.lite = !!opts.lite;
+    this.blob.renderOrder = 3; this.blob.visible = false; scene.add(this.blob); this.lite = !!opts.lite;
     this.active = false;
     this.x = 0; this.z = 0; this.y = 0; this.h = 0; this.vx = 0; this.vz = 0; this.vy = 0; this.speed = 0; this.phase = 0; this.t = Math.random() * 10;
     this.crouch = 0; this.crouching = false; this.run = 0; this.air = 0; this.grounded = true; this.turn = 0; this.look = 0;
@@ -46,6 +50,8 @@ export class Walker {
     this.arms = null; this.faceYaw = null; this.placeWeapon = null;      // (a weapon in hand: see weapons.js)
     this.melee = null; this.meleeYaw = null; this.mw = 0;               // (a blow being thrown: see melee.js)
     this.hands = 0;                                                      // (0..1: hands up, for someone being held up)
+ this.gazeAt = null; this.gazeK = 0;          // (someone to look at: the head turns to them, person.headTurn)
+    this.captor = 0; this.captive = 0;                                   // (0..1: holding a hostage in front of you; being held as one: heist.js, person.js captorPose)
     this.hold = false; this.treadmill = 0; this.lift = null; this.sprintK = 1; this.loadK = 1; this.ex = null;          // (ex: on a machine or a seat: person.js exercisePose)   // (in a gym, gym.js: held at a machine; running on a treadmill (m/s); curling dumbbells (the curl's phase); and stamina's quicker sprint)
     this.roof = null; this.climbY = null;                                // on a rooftop (roofs.js), or partway up a ladder
     this.interior = null;                                                // inside a building (interior.js): its own floor, walls and ceiling instead of the city's
@@ -152,6 +158,19 @@ export class Walker {
     this.pose(dt);
   }
 
+  // Led somewhere (a hostage, held in front of someone: heist.js): put at (x, z) facing h, walking (or backing) as fast as that took them.
+  follow(x, z, h, dt) {
+    if (!this.active) return;
+    if (this.body && this.body.ragOn) { this.ragUpdate(dt); return; }
+    this.t += dt; this.px = this.x; this.pz = this.z; this.x = x; this.z = z; this.h = h;
+    const mx = x - this.px, mz = z - this.pz, sp = Math.hypot(mx, mz) / Math.max(dt, 1e-4); this.speed = sp < 0.08 ? 0 : Math.min(sp, 4);
+    this.vs = damp(this.vs || 0, this.speed, 9, dt); this.vx = this.vz = this.vy = 0; this.down = damp(this.down, 0, 5, dt);
+    this.crouching = false; this.crouch = damp(this.crouch, 0, 7, dt); this.run = 0; this.turn = 0; this.air = 0; this.grounded = true;
+    const back = mx * Math.sin(h) + mz * Math.cos(h) < -1e-4 ? -1 : 1, stride = Mocap.ready ? Mocap.strideAt(Math.max(0.3, this.vs)) : 1.35;
+    this.phase += back * this.speed * dt / stride * Math.PI * 2;
+    if (this.body) this.body.tick(dt, this);
+    this.y = this.gnd(this.x, this.z).y; this.pose(dt);
+  }
   // Knocked flat: flung along (vx, vz) (m/s) and down for a moment (downT; the callers set it very long for someone who is dead). A real person goes limp
   // (the ragdoll: body.js) and gets up with a recorded get-up; o: { vy (upwards), at: where the push lands ('legs' for a car, 'head' for a punch, 'chest',
   // 'pelvis'), hurt (gets up slowly) }. Knocking someone already down pushes the body along the ground.
@@ -278,13 +297,14 @@ export class Walker {
     if (body && body.ragOn) { body.ragApply(); this.person.updateFace(dt); this.footLift = 0; this.blobAt(); return; }
     const out = this.out;
     if (out) getOutPose(B, out.P);
-    else animate(B, { phase: this.phase, speed: this.speed, run: this.run, crouch: this.crouch, air: this.air, t: this.t, turn: this.turn, down: dn, look: this.look, weapon: armed ? this.arms : null, melee: this.melee, hands: this.hands });
+    else animate(B, { phase: this.phase, speed: this.speed, run: this.run, crouch: this.crouch, air: this.air, t: this.t, turn: this.turn, down: dn, look: this.look, weapon: armed ? this.arms : null, melee: this.melee, hands: this.hands, captor: this.captor, captive: this.captive });
     if (this.person) {
       const lnch = armed && this.arms.cfg.launcher;                                                  // (a pistol grip has a trigger finger lying along the guard; a launcher's grip is fully closed)
       const act = body && body.act, punching = !!(act && FISTS.test(act.name));
       this.fists = damp(this.fists || 0, punching ? 1 : 0, 14, dt || 1 / 60);
       const fist = Math.max(this.melee && !this.melee.blade && this.melee.kind !== 'kick' ? this.mw : 0, this.fists);
       this.person.grip('R', Math.max(armed ? 1 : 0, fist), armed && !lnch ? 0.38 : 1); this.person.grip('L', Math.max(armed && !this.arms.cfg.one ? 1 : 0, fist));
+      if (this.captor > 0.3) this.person.grip('L', 0.55); if (this.captive > 0.3) { this.person.grip('L', 0.1); this.person.grip('R', 0.1); }
       // Recorded walking, running and standing; the stick skeleton takes over the legs when crouching, in the air or knocked down, and the arms and spine with a gun up.
       const air = Math.abs(this.air), wk = armed ? drawWeight(this.arms) * (1 - air * 0.85) * (1 - dn) : 0;
       this.mw = damp(this.mw, this.melee ? 1 : 0, this.melee ? 22 : 12, dt || 1 / 60); const kick = this.melee && this.melee.kind === 'kick' ? this.mw : 0;
@@ -302,10 +322,14 @@ export class Walker {
         for (const [side, c] of [['L', cl], ['R', cr]]) { const sh = B['shoulder' + side], el = B['elbow' + side]; sh.rotation.set(-0.12 - 0.15 * c, 0, side === 'L' ? -0.12 : 0.12); el.rotation.set(-(0.25 + 2.15 * c), 0, 0); B['wrist' + side].rotation.set(-0.2 * c, 0, 0); }
         this.person.grip('L', 1); this.person.grip('R', 1);
       }
-      let pLegs = clamp(this.crouch * 1.3 + air * 1.3 + dn * 3 + kick, 0, 1), pUpper = clamp(wk + air * 1.3 + dn * 3 + this.crouch * 0.9 + this.mw + this.hands * 1.5 + (this.lift != null ? 1 : 0), 0, 1);
+      let pLegs = clamp(this.crouch * 1.3 + air * 1.3 + dn * 3 + kick, 0, 1), pUpper = clamp(wk + air * 1.3 + dn * 3 + this.crouch * 0.9 + this.mw + this.hands * 1.5 + (this.captor + this.captive) * 1.5 + (this.lift != null ? 1 : 0), 0, 1);
       if (out) { pLegs = pUpper = out.w; this.person.grip('L', 0.25); this.person.grip('R', 0.25); }
       const o = { speed: this.vs || 0, phase: this.phase / (Math.PI * 2), t: this.t, pLegs, pUpper };
       if (body) body.pose(B, o, dt); else this.person.poseMocap(B, o);
+      // Looking at someone (their head, within about 65 degrees either side of the way the body faces), turned to smoothly.
+      let want = 0; const G = this.gazeAt;
+      if (G && !out && dn < 0.2 && !(armed && this.arms.aimK > 0.5)) { const a = wrapAngle(Math.atan2(G.x - this.x, G.z - this.z) - this.h); if (Math.abs(a) < 2.1) want = clamp(a, -1.15, 1.15); }
+      this.gazeK = damp(this.gazeK, want, 5, dt || 1 / 60); this.person.headTurn(this.gazeK);
       this.person.updateFace(dt);
     }
     // Feet on a slope or a kerb: if either ankle would sink into the ground, the whole body is lifted by that much (smoothed).
@@ -323,7 +347,22 @@ export class Walker {
     const lying = this.body && (this.body.ragOn || (this.body.act && /^getup/.test(this.body.act.name)));
     let bx = this.x, bz = this.z;
     if (lying && this.person) { this.person.worldPos('Bip01_Spine2', _fp); bx = (bx + _fp.x) / 2; bz = (bz + _fp.z) / 2; }
-    this.blob.position.set(bx, this.y + 0.04, bz); this.blob.scale.setScalar(1 + this.down * 1.2); this.blob.material.opacity = this.grounded ? 1 : clamp(1 - (this.y - this.gnd(this.x, this.z).y) * 0.5, 0.3, 1);
+    const sc = 1 + this.down * 1.2, op = this.grounded ? 1 : clamp(1 - (this.y - this.gnd(this.x, this.z).y) * 0.5, 0.3, 1), on = CONTACT.in || CONTACT.noMaps;
+    this.blob.position.set(bx, this.y + 0.04, bz); this.blob.scale.setScalar(sc); this.blob.material.opacity = op;
+    const want = on ? (darkMap || (darkMap = blobTex(0.95, 0.6))) : blobMat.map; if (this.blob.material.map !== want) { this.blob.material.map = want; this.blob.material.needsUpdate = true; }
+    // The feet: a small dark patch under each (the middle of the foot, between the ankle and the toes), fading as the foot lifts.
+    const P = this.person;
+    if (on && P && P.bones.Bip01_L_Toe0 && !lying) {
+      if (!this.feet) {
+        this.feet = [0, 1].map(() => { const m = new THREE.Mesh(blobGeo, new THREE.MeshBasicMaterial({ map: darkMap, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 })); m.renderOrder = 4; m.layers.enable(1); this.blob.add(m); return m; });
+      }
+      ['L', 'R'].forEach((s, i) => {
+        const f = this.feet[i]; P.worldPos('Bip01_' + s + '_Foot', _ft); P.worldPos('Bip01_' + s + '_Toe0', _tt); _ft.lerp(_tt, 0.45);
+        const gy = this.gnd(_ft.x, _ft.z, this.y).y, lift = _ft.y - gy - (P.ankleH || 0.08) * 0.55;
+        f.visible = true; f.material.opacity = clamp(1 - lift / 0.22, 0, 1) * 0.85 * op;
+        f.position.set((_ft.x - bx) / sc, (gy - this.y) / sc + 0.004, (_ft.z - bz) / sc); f.scale.set(0.3 / sc, 1, 0.42 / sc); f.rotation.y = Math.atan2(_tt.x - _ft.x, _tt.z - _ft.z);
+      });
+    } else if (this.feet) for (const f of this.feet) f.visible = false;
   }
 
   // Push out of buildings, poles, trees, cars and the sea.

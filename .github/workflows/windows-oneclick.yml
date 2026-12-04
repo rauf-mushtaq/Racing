@@ -1,30 +1,39 @@
 name: windows-oneclick
-# The one-click Windows script (unreal/SunsetCity.bat + unreal/tools/SunsetCity.ps1) on a real Windows machine, with a stand-in Unreal Engine
-# (see unreal/Tests/oneclick/test_oneclick.ps1). Started by hand, it can also install Visual Studio Build Tools for real with the script.
+# The Unreal version's one-click script (unreal/SunsetCity.bat + unreal/tools/SunsetCity.ps1) on a real Windows machine: its steps on a made-up
+# City Sample folder, and the whole run with a stand-in engine whose build only writes the plugin's DLL (unreal/Tests/oneclick-tests.ps1).
+# Unreal Engine and City Sample cannot be installed here, so whether the plugin compiles is not tested.
 on:
   push:
     paths: ['unreal/**', '.github/workflows/windows-oneclick.yml']
   workflow_dispatch:
-    inputs:
-      install_vs:
-        description: 'Also install Visual Studio Build Tools 2022 for real with the script (a few minutes on the GitHub machines)'
-        type: boolean
-        default: false
 jobs:
   oneclick:
     runs-on: windows-2022
-    timeout-minutes: 30
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
-      - name: One-click script, with a stand-in Unreal Engine
+      - name: Windows PowerShell 5.1 reads the script
         shell: powershell
-        run: .\unreal\Tests\oneclick\test_oneclick.ps1
-  install-vs:
-    if: github.event_name == 'workflow_dispatch' && inputs.install_vs
-    runs-on: windows-2022
-    timeout-minutes: 75
-    steps:
-      - uses: actions/checkout@v4
-      - name: Install Visual Studio Build Tools 2022 the way the script does
+        run: |
+          $e = $null; $t = $null
+          [void][System.Management.Automation.Language.Parser]::ParseFile("$PWD\unreal\tools\SunsetCity.ps1", [ref]$t, [ref]$e)
+          if ($e.Count) { $e | ForEach-Object { $_.ToString() }; exit 1 }
+      - name: The script's steps, on Windows PowerShell 5.1
         shell: powershell
-        run: .\unreal\Tests\oneclick\test_install_vs.ps1
+        run: .\unreal\Tests\oneclick-tests.ps1
+      - name: The same on PowerShell 7
+        shell: pwsh
+        run: .\unreal\Tests\oneclick-tests.ps1
+      - name: The batch file starts the script (with this checkout instead of the download), which stops at City Sample with a report
+        shell: cmd
+        env:
+          SC_SOURCE_DIR: ${{ github.workspace }}
+          SC_UNATTENDED: '1'
+          SC_HOME: ${{ runner.temp }}\sc-home
+        run: |
+          call unreal\SunsetCity.bat
+          if not exist "%SC_HOME%\SunsetCity.ps1" exit /b 2
+          if not exist "%SC_HOME%\SunsetCity.bat" exit /b 3
+          rem (there is no City Sample here: it must stop there, with the report on the desktop)
+          findstr /c:"stopped at: City Sample" "%USERPROFILE%\Desktop\Sunset City - send this to Claude.txt" || exit /b 4
+          exit /b 0

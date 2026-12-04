@@ -9,6 +9,7 @@ import { scanProp } from './props.js';
 import { GB, circlePoly, mergeGeoms } from './geom.js';
 import { clamp, mulberry32 } from './util.js';
 import { attachSSR } from './ssr.js';
+import { CONTACT } from './walker.js';
 
 export const STAGE_Y = 1800;
 
@@ -524,7 +525,10 @@ export class Interior {
       const b = R.bounds, cx = (b.x0 + b.x1) / 2, cz = (b.z0 + b.z1) / 2, half = Math.max(b.x1 - b.x0, b.z1 - b.z0) / 2 + 1, K = this.key, sc = K.shadow.camera;
       K.position.set(cx + 1.5, R.oy + R.H + 6, cz - 2.5); K.target.position.set(cx, R.oy, cz); K.target.updateMatrixWorld();
       sc.left = -half; sc.right = half; sc.top = half; sc.bottom = -half; sc.near = 1; sc.far = R.H + 14; sc.updateProjectionMatrix(); K.shadow.needsUpdate = true;
-      K.intensity = venue.kind === 'gym' ? 1.6 : 1.3;
+      K.intensity = venue.kind === 'gym' ? 4.6 : 4.0;
+      // With a light that casts shadows, less of the room's soft all-round light (its reflections) and more of the light from overhead: the shadows under
+      // people, counters and columns show, polished floors stop glowing white where they reflect the bright ceiling, and colours stay rich.
+      g.traverse(o => { if (!o.isMesh) return; for (const m of [].concat(o.material)) if (m && m.envMapIntensity !== undefined && !m.userData.envDim) { m.userData.envDim = true; m.envMapIntensity *= 0.45; } });
     }
     { const b = R.bounds; this.aoU.uAoBox.value.set(b.x0, b.x1, b.z0 - 0.08, b.z1); this.aoU.uAoY.value.set(b.y0, b.y1); }
     R.lights.forEach((l, i) => { const L = this.lights[i]; if (!L) return; L.position.set(l.x, l.y, l.z); L.color.set(l.col); L.intensity = 14 * l.k; L.distance = Math.max(R.W, R.D) * 1.3; });
@@ -540,13 +544,13 @@ export class Interior {
     this.saved = { env: scene.environment, exposure: this.env.renderer.toneMappingExposure, layers: camera.layers.mask };
     scene.environment = this.makeEnv(); camera.layers.set(1); this.group.visible = true; for (const L of this.lights) L.visible = true; if (this.key) this.key.visible = true;
     for (let i = R.lights.length; i < this.lights.length; i++) this.lights[i].intensity = 0;
-    walker.interior = this; this.active = true; this.t = 0;
+    walker.interior = this; this.active = true; this.t = 0; CONTACT.in = true;
     walker.place(R.exit.x, R.exit.z + 1.0, 0); walker.y = STAGE_Y; this.floorY = STAGE_Y;
   }
   exit() {
     const { scene, camera, walker } = this.env;
     scene.environment = this.saved.env; camera.layers.mask = this.saved.layers; this.group.visible = false; for (const L of this.lights) L.visible = false; if (this.key) this.key.visible = false;
-    walker.interior = null; this.active = false;
+    walker.interior = null; this.active = false; CONTACT.in = false;
   }
   update(dt) { this.t += dt; if (this.dust) this.dust.step(dt); }
   // ---- What the walker and the camera ask of it ------------------------------------------------------------------------------------------------

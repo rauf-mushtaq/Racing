@@ -118,9 +118,9 @@ try {
   const pc = await ev(() => {
     const g = window.__game, H = g.heist; window.__toasts = [];
     for (const a of H.actors) if (a.cop) a.remove = true; g.tick(1 / 60); H.copWave = 0; H.copsIn = 0; H.alarm = true; H.dispatched = true; H.dispatchT = 0; H.copT = 11; for (let i = 0; i < 90; i++) g.tick(1 / 60);
-    const C = H.actors.filter(a => a.cop); return { n: C.length, fight: C.filter(a => a.state === 'fight').length, armed: C.every(a => !!a.gun), toast: window.__toasts.filter(t => /POLICE ARE COMING IN/.test(t)).length };
+    const C = H.actors.filter(a => a.cop); return { n: C.length, fight: C.filter(a => a.state === 'fight' || a.state === 'search').length, armed: C.every(a => !!a.gun), toast: window.__toasts.filter(t => /POLICE ARE COMING IN/.test(t)).length };
   });
-  check('once they are outside, the police come in through the front door, armed', pc.n >= 2 && pc.fight === pc.n && pc.armed && pc.toast >= 1, JSON.stringify(pc));
+  check('once they are outside, the police come in through the front door, armed (looking for you, or after you)', pc.n >= 2 && pc.fight === pc.n && pc.armed && pc.toast >= 1, JSON.stringify(pc));
   await shot('police');
 
   console.log('out with the bag');

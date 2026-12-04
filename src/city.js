@@ -147,6 +147,7 @@ const BRICK = ['#ffffff', '#f0e4dc', '#e6d8d0', '#d8ccc4'].map(col);
 const MODERN = ['#ffffff', '#f2f0ea', '#e4e6e8'].map(col);
 const SHOP = ['#f2e8dc', '#e7d2bc', '#d4b79a', '#c9c2b8', '#e9dccb', '#d8c4ae', '#bfa58f'].map(col);
 const HOUSE = ['#ffffff', '#f4eee2', '#ebe0cc', '#dfe6ea', '#f0e4cf', '#e8d4c4', '#d8e0d0'].map(col);
+const LOUVRE_DARK = new THREE.Color(0.16, 0.17, 0.19), LOUVRE_LIGHT = new THREE.Color(0.5, 0.52, 0.54);          // (the plant floors' louvres on tall towers)
 const PLASTER = col('#ece6da'), CHIMNEY = col('#8c5240');          // (smooth render as the houses' walls show it, and the brick of a chimney)
 const TILES = ['#c8673f', '#a4402a', '#7c5641', '#5d636b', '#c88456', '#3f4044'].map(col);          // (the roof tiles' colours: terracotta, red clay, brown, slate, sandy, dark grey; the texture is near grey)
 const WHITE = new THREE.Color(1, 1, 1), STONE = new THREE.Color(0.2, 0.2, 0.22), METAL = new THREE.Color(0.55, 0.6, 0.66);
@@ -351,7 +352,8 @@ function shopGlass(mat) {
   mat.customProgramCacheKey = () => 'shopGlass1';
   return mat;
 }                    // (the depth: on, or off on Low and when the performance guard needs it)
-const DEPTH = 0.3;                                                                        // metres from the outermost face (height 1) to the deepest (0)
+const DEPTH = 0.3, POM_R = Q.name === 'ultra' ? ['70.0', '120.0'] : ['32.0', '55.0'], POM_N = Q.name === 'ultra' ? 18 : 12;          // (Ultra, on a PC: the depth out to 120 m, in finer steps)
+                                                                       // metres from the outermost face (height 1) to the deepest (0)
 function facadeFx(mat, kind, grid, room, sill, clear, fac) {
   const f = v => v.toFixed(3), TEXM = `vec2(${f(fac.w)}, ${f(fac.h)})`, grad = (chunk, from) => THREE.ShaderChunk[chunk].split(from).join(from.replace('texture2D(', 'textureGrad(').replace(/v\w+Uv \)/, 'pUv, fGx, fGy )'));     // (a chunk with its texture lookup moved to the parallax coordinates, sampled with the true gradients)
   mat.onBeforeCompile = sh => {
@@ -361,26 +363,49 @@ function facadeFx(mat, kind, grid, room, sill, clear, fac) {
       varying vec3 vWP; uniform sampler2D tHeight; uniform float uPom;
       vec2 pUv, fGx, fGy; vec3 fT, fB, fN; float fH = 1.0, fDepth = 0.0;
       float gmH(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
-      float gmN(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(gmH(i), gmH(i + vec2(1.0, 0.0)), f.x), mix(gmH(i + vec2(0.0, 1.0)), gmH(i + vec2(1.0, 1.0)), f.x), f.y); }`)
+      float gmN(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(gmH(i), gmH(i + vec2(1.0, 0.0)), f.x), mix(gmH(i + vec2(0.0, 1.0)), gmH(i + vec2(1.0, 1.0)), f.x), f.y); }
+      ${kind === 0 ? `// Each tower its own (from its colour, which city.js jitters per building): the tint of its glass, and what its walls are made of between the panes:
+      // a full curtain wall, ribbon windows over solid spandrel panels, or deep vertical fins. fcPanel: 1 where this pixel is panel, not glass.
+      vec3 fcTint, fcPanelC; float fcV, fcPanel = 0.0;
+      void fcSetup(vec2 uv, vec3 vc) {
+        float b = gmH(floor(vc.rg * 517.0 + vc.b * 91.0 + 0.5) * vec2(0.37, 1.13));
+        float tb = fract(b * 7.31); fcV = fract(b * 3.17);
+        fcTint = tb < 0.2 ? vec3(0.62, 0.78, 0.92) : tb < 0.36 ? vec3(0.6, 0.82, 0.74) : tb < 0.52 ? vec3(0.95, 0.76, 0.55) : tb < 0.7 ? vec3(0.9, 0.92, 0.95) : tb < 0.85 ? vec3(0.42, 0.46, 0.52) : vec3(0.98, 0.88, 0.62);
+        float pb = fract(b * 13.7);
+        fcPanelC = pb < 0.3 ? vec3(0.13, 0.14, 0.15) : pb < 0.55 ? vec3(0.78, 0.78, 0.76) : pb < 0.75 ? vec3(0.55, 0.36, 0.26) : vec3(0.72, 0.66, 0.55);
+        vec2 cf = fract(uv * vec2(${f(grid[0])}, ${f(grid[1])}));
+        if (fcV > 0.4 && fcV < 0.72) fcPanel = 1.0 - smoothstep(0.3, 0.32, cf.y);                                     // ribbon windows: a solid band under each
+        else if (fcV >= 0.72) fcPanel = max(1.0 - smoothstep(0.07, 0.09, cf.x), smoothstep(0.91, 0.93, cf.x) * step(0.5, fract(b * 29.0)));   // fins: the edge of each bay
+      }` : ''}`)
       .replace('void main() {', `void main() {
         // Parallax occlusion: the wall's own frame (along it, up it, out of it) from how the position and the texture coordinates change across the pixel.
         pUv = vMapUv; fGx = dFdx(vMapUv); fGy = dFdy(vMapUv);
         fN = inverseTransformDirection(vNormal, viewMatrix);
         { vec3 dp1 = dFdx(vWP), dp2 = dFdy(vWP), dp2p = cross(dp2, fN), dp1p = cross(fN, dp1);
           fT = normalize(dp2p * fGx.x + dp1p * fGy.x + 1e-7); fB = normalize(dp2p * fGx.y + dp1p * fGy.y + 1e-7); }
-        fDepth = ${f(DEPTH)} * uPom * (1.0 - smoothstep(32.0, 55.0, length(vViewPosition)));
+        fDepth = ${f(DEPTH)} * uPom * (1.0 - smoothstep(${POM_R[0]}, ${POM_R[1]}, length(vViewPosition)));
         if (fDepth > 0.001) {
           vec3 Vw = normalize(cameraPosition - vWP), Vt = vec3(dot(Vw, fT), dot(Vw, fB), dot(Vw, fN));
-          vec2 duv = -Vt.xy / max(Vt.z, 0.2) * fDepth / ${TEXM} / 12.0, cuv = vMapUv;
-          float ls = 1.0 / 12.0, cur = 1.0, hh = textureGrad(tHeight, cuv, fGx, fGy).r;
-          for (int i = 0; i < 12; i++) { if (hh >= cur) break; cur -= ls; cuv += duv; hh = textureGrad(tHeight, cuv, fGx, fGy).r; }
+          vec2 duv = -Vt.xy / max(Vt.z, 0.2) * fDepth / ${TEXM} / ${POM_N}.0, cuv = vMapUv;
+          float ls = 1.0 / ${POM_N}.0, cur = 1.0, hh = textureGrad(tHeight, cuv, fGx, fGy).r;
+          for (int i = 0; i < ${POM_N}; i++) { if (hh >= cur) break; cur -= ls; cuv += duv; hh = textureGrad(tHeight, cuv, fGx, fGy).r; }
           vec2 puv = cuv - duv; float ph = textureGrad(tHeight, puv, fGx, fGy).r;
           float d1 = max(hh - cur, 0.0), d0 = max(cur + ls - ph, 0.0), t = d0 / max(d0 + d1, 1e-4);
           pUv = mix(puv, cuv, t); fH = clamp(mix(cur + ls, cur, t), 0.0, 1.0);
         }`)
       .replace('#include <roughnessmap_fragment>', grad('roughnessmap_fragment', 'texture2D( roughnessMap, vRoughnessMapUv )'))
       .replace('#include <metalnessmap_fragment>', grad('metalnessmap_fragment', 'texture2D( metalnessMap, vMetalnessMapUv )'))
-      .replace('#include <normal_fragment_maps>', grad('normal_fragment_maps', 'texture2D( normalMap, vNormalMapUv )'))
+      .replace('#include <normal_fragment_maps>', grad('normal_fragment_maps', 'texture2D( normalMap, vNormalMapUv )') + (kind === 0 ? `
+        // Real tower glass is never quite flat: each pane bows a little and sits a hair off true, so the reflection of the sky and the buildings
+        // round it breaks up pane by pane (half a bay wide, a storey high). The solid panels do not.
+        fcSetup(pUv, vColor.rgb);
+        { float gq = smoothstep(0.3, 0.55, metalnessFactor) * (1.0 - fcPanel);
+          if (gq > 0.001) {
+            vec2 pc = pUv * vec2(${f(grid[0] * 2)}, ${f(grid[1])}), pid = floor(pc), pf = fract(pc) - 0.5;
+            float a = gmH(pid + vColor.rg * 37.0) - 0.5, c = gmH(pid + vColor.gb * 53.0 + 4.0) - 0.5;
+            vec3 Tn = normalize(tbn[0]), Bn = normalize(tbn[1]);
+            normal = normalize(normal + (Tn * (a * 0.9 + pf.x * 0.7) + Bn * (c * 0.9 + pf.y * 0.5)) * 0.055 * gq);
+          } }` : ''))
       .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
         if (fDepth > 0.001) {
           // In a recess: less of the sky (it is shut in on four sides), and the sun only where the head and sides of the opening let it in.
@@ -412,6 +437,11 @@ function facadeFx(mat, kind, grid, room, sill, clear, fac) {
       .replace('#include <emissivemap_fragment>', grad('emissivemap_fragment', 'texture2D( emissiveMap, vEmissiveMapUv )') + `
         {
           float gk = smoothstep(0.3, 0.55, metalnessFactor);
+          ${kind === 0 ? `if (fcPanel > 0.001) {                                                       // the solid panels: painted metal, stone or terracotta, matt-ish, a little weathered
+            float pn = 0.9 + 0.2 * gmN(vWP.xz * 0.7 + vWP.y * 0.3);
+            diffuseColor.rgb = mix(diffuseColor.rgb, fcPanelC * pn, fcPanel); metalnessFactor = mix(metalnessFactor, 0.15, fcPanel); roughnessFactor = mix(roughnessFactor, 0.55, fcPanel);
+            totalEmissiveRadiance *= 1.0 - fcPanel; gk *= 1.0 - fcPanel; }
+          diffuseColor.rgb *= mix(vec3(1.0), fcTint, gk);                             // (the glass's own tint: its coating colours what it reflects)` : ''}
           if (gk > 0.001) {
             vec2 cell = pUv * vec2(${f(grid[0])}, ${f(grid[1])}), cid = floor(cell), cf = fract(cell);
             vec3 D = normalize(-vViewPosition), Tn = normalize(tbn[0]), Bn = normalize(tbn[1]), Nn = normalize(tbn[2]);
@@ -457,7 +487,7 @@ function facadeFx(mat, kind, grid, room, sill, clear, fac) {
           }
         }`);
   };
-  mat.customProgramCacheKey = () => 'facade4-' + kind + grid + room + sill + clear + fac.w + fac.h;
+  mat.customProgramCacheKey = () => 'facade6-' + kind + grid + room + sill + clear + fac.w + fac.h;
   return mat;
 }
 
@@ -1372,7 +1402,8 @@ export class City {
   // A building on any convex footprint (a wedge between a diagonal road and the grid): its walls straight up, a flat roof, a plinth; the colliders
   // are a stack of boxes down it.
   polyBuilding(ctx, P, zone, d, rnd) {
-    const { style: st0, h } = this.pickStyle(zone, d, true, [], rnd, ctx), style = st0 === 'shop' ? 'apt' : st0, { fac, pal } = this.style[style], G = ctx.gb, col = pal[(rnd() * pal.length) | 0];
+    const { style: st0, h } = this.pickStyle(zone, d, true, [], rnd, ctx), style = st0 === 'shop' ? 'apt' : st0, { fac, pal } = this.style[style], G = ctx.gb; let col = pal[(rnd() * pal.length) | 0];
+    if (style === 'glass' || style === 'modern') col = col.clone().offsetHSL(0, 0, (hash3(Math.round(P[0][0]), Math.round(P[0][1]), 211) - 0.5) * 0.05);          // (as buildMass: each tower its own glass)
     const top = CURB + h, rc = new THREE.Color(0.55 + rnd() * 0.15, 0.53 + rnd() * 0.12, 0.52 + rnd() * 0.1), trim = new THREE.Color(0.93, 0.92, 0.9).multiplyScalar(0.9 + rnd() * 0.1);
     G[style].extrude(P, CURB, top, fac.w, fac.h, col, Math.floor(rnd() * 4) / 4, false);
     G.roof.cap(P, top, 8, rc); G.roof.extrude(offsetPoly(P, 0.05), top, top + 0.75, 8, 8, trim, 0, false);
@@ -1562,7 +1593,9 @@ export class City {
 
   buildMass(ctx, b, style, h, faces, rnd, opt = {}) {
     const { fac, pal } = this.style[style], gb = ctx.gb[style], G = ctx.gb;
-    const c = opt.color || pal[(rnd() * pal.length) | 0], uOff = Math.floor(rnd() * 4) / 4;
+    let c = opt.color || pal[(rnd() * pal.length) | 0]; const uOff = Math.floor(rnd() * 4) / 4;
+    // (a tower's colour nudged a little, by where it stands: the facade shader takes its glass tint and its kind of wall from it, so no two neighbours match)
+    if (!opt.color && (style === 'glass' || style === 'modern')) { const hv = hash3(Math.round(b.x0), Math.round(b.z0), 211); c = c.clone().offsetHSL(0, 0, (hv - 0.5) * 0.05); }
     const w = b.x1 - b.x0, d = b.z1 - b.z0, cx = (b.x0 + b.x1) / 2, cz = (b.z0 + b.z1) / 2;
     const tower = style === 'glass' || style === 'modern';
     const r = rnd();
@@ -1584,6 +1617,12 @@ export class City {
       const th = last ? Math.max(3.5, CURB + h - y) : snap(h * frac);
       const P = t === 0 ? poly : scalePoly(poly, sc);
       gb.extrude(P, y, y + th, fac.w, fac.h, c, uOff + t * 0.25, true, style === 'shop');
+      // A tall tower's plant floors: every 30 to 45 m a band of louvres (dark, a little proud of the glass) with a slab edge over it, so a tower
+      // reads storey by storey from far off, not as one sheet of glass. Placed by a hash of where the building stands (not the city's random numbers).
+      if (tower && th > 34) {
+        const hb = hash3(Math.round(b.x0), Math.round(b.z0), 223), gap = 30 + hb * 15, lc = hb < 0.5 ? LOUVRE_DARK : LOUVRE_LIGHT, Po = offsetPoly(P, 0.16), Ps = offsetPoly(P, 0.34);
+        for (let yy = y + 18 + hb * 10; yy < y + th - 9; yy += gap) { const yb = CURB + Math.round((yy - CURB) / 3.5) * 3.5; G.props.extrude(Po, yb, yb + 2.4, 4, 4, lc, 0, false); G.roof.extrude(Ps, yb + 2.4, yb + 2.7, 8, 8, trim, 0, false); G.roof.cap(Ps, yb + 2.7, 8, trim); }
+      }
       G.roof.cap(P, y + th, 8, rc);
       G.roof.extrude(offsetPoly(P, 0.05), y + th, y + th + 0.75, 8, 8, trim, 0, false);
       y += th; topP = P;

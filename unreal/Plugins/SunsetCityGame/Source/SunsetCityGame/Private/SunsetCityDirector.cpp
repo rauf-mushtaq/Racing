@@ -1,0 +1,987 @@
+#include "SunsetCityDirector.h"
+#include "SunsetCityGraphics.h"
+#include "SunsetCityHud.h"
+#include "SunsetCitySynth.h"
+
+#include "AssetRegistry/AssetRegistryModule.h"
+#include "AssetRegistry/IAssetRegistry.h"
+#include "Camera/PlayerCameraManager.h"
+#include "ChaosVehicleMovementComponent.h"
+#include "Components/PointLightComponent.h"
+#include "Components/SkeletalMeshComponent.h"
+#include "Components/StaticMeshComponent.h"
+#include "Engine/Blueprint.h"
+#include "Engine/Engine.h"
+#include "Engine/GameViewportClient.h"
+#include "Engine/StaticMesh.h"
+#include "Engine/World.h"
+#include "EngineUtils.h"
+#include "GameFramework/Pawn.h"
+#include "GameFramework/PlayerController.h"
+#include "GameFramework/WorldSettings.h"
+#include "HAL/IConsoleManager.h"
+#include "InputCoreTypes.h"
+#include "Kismet/GameplayStatics.h"
+#include "Materials/Material.h"
+#include "Materials/MaterialInstanceDynamic.h"
+#include "Misc/ConfigCacheIni.h"
+#include "Modules/ModuleManager.h"
+#if WITH_EDITOR
+#include "Materials/MaterialExpressionVectorParameter.h"
+#endif
+
+static TAutoConsoleVariable<FString> CVarScPoliceCar(TEXT("sc.PoliceCar"), TEXT(""),
+	TEXT("The car the police drive, as a class path (for example /Game/Some/Folder/BP_Car_Sandbox.BP_Car_Sandbox_C). Empty: City Sample's own drivable cars, found by themselves."));
+static TAutoConsoleVariable<int32> CVarScMaxCops(TEXT("sc.MaxCops"), 6, TEXT("The most police cars at once (at five stars)."));
+
+static FAutoConsoleCommandWithWorldAndArgs GScWantedCmd(TEXT("sc.Wanted"), TEXT("sc.Wanted 3: set the wanted level (0 to 5 stars)."),
+	FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World)
+	{
+		if (!World) return;
+		for (TActorIterator<ASunsetCityDirector> It(World); It; ++It) It->SetWanted(Args.Num() > 0 ? FCString::Atoi(*Args[0]) : 0, TEXT("(set from the console)"));
+	}));
+
+static FAutoConsoleCommandWithWorldAndArgs GScMoneyCmd(TEXT("sc.Money"), TEXT("sc.Money 5000: add money (or take it away, with a minus)."),
+	FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World)
+	{
+		if (!World || Args.Num() == 0) return;
+		for (TActorIterator<ASunsetCityDirector> It(World); It; ++It) It->AddMoney(FCString::Atoi64(*Args[0]));
+	}));
+
+namespace
+{
+	const TCHAR* Section = TEXT("SunsetCity");
+	const float HoldUpSeconds = 7.f;
+	const float BustSeconds = 3.f;
+
+	// A plain glowing material made here (the plugin brings no assets): unlit, its colour (and brightness) set by "Color". Opaque for the
+	// light bar's lamps; added on top of what is behind for tracers. City Sample is played from the editor's program, which can make
+	// materials as it runs; anywhere else the engine's plain shape material stands in.
+	UMaterialInterface* MakeGlow(bool bAdditive)
+	{
+#if WITH_EDITOR
+		UMaterial* M = NewObject<UMaterial>(GetTransientPackage(), NAME_None, RF_Transient);
+		M->SetShadingModel(MSM_Unlit);
+		M->BlendMode = bAdditive ? BLEND_Additive : BLEND_Opaque;
+		UMaterialExpressionVectorParameter* C = NewObject<UMaterialExpressionVectorParameter>(M);
+		C->ParameterName = TEXT("Color");
+		C->DefaultValue = FLinearColor(1.f, 1.f, 1.f, 1.f);
+		M->GetExpressionCollection().AddExpression(C);
+		M->GetEditorOnlyData()->EmissiveColor.Connect(0, C);
+		M->PostEditChange();
+		return M;
+#else
+		return LoadObject<UMaterialInterface>(nullptr, TEXT("/Engine/BasicShapes/BasicShapeMaterial.BasicShapeMaterial"));
+#endif
+	}
+
+	UMaterialInstanceDynamic* Tint(UMaterialInterface* Base, UObject* Outer, const FLinearColor& Color)
+	{
+		if (!Base) return nullptr;
+		UMaterialInstanceDynamic* D = UMaterialInstanceDynamic::Create(Base, Outer);
+		if (D) D->SetVectorParameterValue(TEXT("Color"), Color);
+		return D;
+	}
+
+	FString Dollars(int64 N)
+	{
+		return TEXT("$") + FText::AsNumber(N).ToString();
+	}
+}
+
+ASunsetCityDirector::ASunsetCityDirector()
+{
+	PrimaryActorTick.bCanEverTick = true;
+	PrimaryActorTick.TickGroup = TG_PrePhysics;
+	RootComponent = CreateDefaultSubobject<USceneComponent>(TEXT("Root"));
+}
+
+void ASunsetCityDirector::BeginPlay()
+{
+	Super::BeginPlay();
+	Cube = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cube.Cube"));
+	Glow = MakeGlow(false);
+	GlowAdd = MakeGlow(true);
+
+	PlayerGun = NewObject<USunsetCitySynth>(this);
+	PlayerGun->Setup(false, false, 0.f);
+	PlayerGun->SetupAttachment(GetRootComponent());
+	PlayerGun->RegisterComponent();
+	PlayerGun->Start();
+
+	if (GConfig)
+	{
+		FString M;
+		if (GConfig->GetString(Section, TEXT("Money"), M, GGameUserSettingsIni)) Money = FMath::Max<int64>(0, FCString::Atoi64(*M));
+	}
+	Hud.Preset = FSunsetCityGraphics::Name(FSunsetCityGraphics::Saved());
+
+	if (UGameViewportClient* VC = GetWorld()->GetGameViewport())
+	{
+		HudWidget = SNew(SSunsetCityHud).Director(this);
+		VC->AddViewportWidgetContent(HudWidget.ToSharedRef(), 5);
+	}
+	SearchRetry = 4.f;
+	Say(TEXT("SUNSET CITY"), FString::Printf(TEXT("Graphics: %s.  F1: the keys"), *Hud.Preset));
+}
+
+void ASunsetCityDirector::EndPlay(const EEndPlayReason::Type Reason)
+{
+	if (HudWidget.IsValid())
+	{
+		if (UGameViewportClient* VC = GetWorld() ? GetWorld()->GetGameViewport() : nullptr) VC->RemoveViewportWidgetContent(HudWidget.ToSharedRef());
+		HudWidget.Reset();
+	}
+	if (SlowMo > 0.f && GetWorld()) UGameplayStatics::SetGlobalTimeDilation(GetWorld(), 1.f);
+	Super::EndPlay(Reason);
+}
+
+// ------------------------------------------------------------------------------------------------------------------------ every frame
+
+void ASunsetCityDirector::Tick(float Dt)
+{
+	Super::Tick(Dt);
+	UWorld* W = GetWorld();
+	APlayerController* PC = W ? W->GetFirstPlayerController() : nullptr;
+	if (!PC) return;
+	const AWorldSettings* WS = W->GetWorldSettings();
+	const float Real = Dt / FMath::Max(0.01f, WS ? WS->GetEffectiveTimeDilation() : 1.f);
+
+	// City Sample sets its own graphics settings as it starts: put the preset back once it has.
+	if (Reapplied >= 0.f)
+	{
+		Reapplied += Real;
+		if (Reapplied > 3.f) { FSunsetCityGraphics::ApplySavedPreset(W); Reapplied = -1.f; }
+	}
+
+	ReadPlayer(PC);
+	UpdateTrail();
+	HandleKeys(PC, Real);
+	UpdateHoldUp(Dt);
+
+	bAnySees = false;
+	bNearArrest = false;
+	for (int32 i = Cops.Num() - 1; i >= 0; --i)
+	{
+		FSunsetCop& C = Cops[i];
+		if (!IsValid(C.Car)) { Cops.RemoveAt(i); continue; }
+		DriveCop(C, Dt);
+		bAnySees |= C.bSees;
+		const FVector L = C.Car->GetActorLocation();
+		const float Dist = FVector::Dist(L, PlayerLoc);
+		const bool bSeen = OnCamera(L + FVector(0, 0, 150));
+		const bool bDone = C.bWrecked || Wanted == 0;
+		if ((bDone && C.Idle > 4.f && !bSeen) || (bDone && C.Idle > 90.f && Dist > 6000.f) || (Dist > 25000.f && !bSeen)) RemoveCop(i);
+	}
+
+	UpdateWanted(Dt);
+	UpdateHealth(Dt);
+	UpdateEffects(Real);
+
+	if (SlowMo > 0.f)
+	{
+		SlowMo -= Real;
+		if (SlowMo <= 0.f)
+		{
+			UGameplayStatics::SetGlobalTimeDilation(W, 1.f);
+			PC->ResetIgnoreMoveInput();
+		}
+	}
+
+	Hud.Money = Money;
+	Hud.Wanted = Wanted;
+	Hud.bSeen = bAnySees;
+	Hud.Health = Health;
+	Hud.Ammo = Ammo;
+	Hud.bReloading = Reload > 0.f;
+	Hud.bOnFoot = bOnFoot;
+	Hud.bAiming = bAiming;
+	if (HoldUp >= 0.f) { Hud.Progress = HoldUp / HoldUpSeconds; Hud.ProgressText = TEXT("Holding up the place: stay close"); }
+	else if (BustTime > 0.05f) { Hud.Progress = BustTime / BustSeconds; Hud.ProgressText = TEXT("Police: \"Get on the ground!\"  Move to get away"); }
+	else Hud.Progress = -1.f;
+	Hud.BigTime -= Real;
+	Hud.SmallTime -= Real;
+	Hud.Hurt = FMath::Max(0.f, Hud.Hurt - Real * 1.5f);
+}
+
+// ------------------------------------------------------------------------------------------------------------------------ the player
+
+void ASunsetCityDirector::ReadPlayer(APlayerController* PC)
+{
+	if (PC->PlayerCameraManager)
+	{
+		CamLoc = PC->PlayerCameraManager->GetCameraLocation();
+		CamRot = PC->PlayerCameraManager->GetCameraRotation();
+		CamFov = PC->PlayerCameraManager->GetFOVAngle();
+	}
+	APawn* P = PC->GetPawn();
+	PlayerPawn = P;
+	if (!P) { bOnFoot = false; bInCar = false; bOtherPawn = true; return; }
+	PlayerLoc = P->GetActorLocation();
+	PlayerVel = P->GetVelocity();
+	bInCar = P->FindComponentByClass<UChaosVehicleMovementComponent>() != nullptr;
+	bOtherPawn = !bInCar && P->GetClass()->GetName().Contains(TEXT("Drone"));        // (City Sample's camera drone: no shooting, no trail)
+	bOnFoot = !bInCar && !bOtherPawn;
+	PlayerEye = bInCar ? PlayerLoc + FVector(0, 0, 110) : P->GetPawnViewLocation();
+}
+
+void ASunsetCityDirector::UpdateTrail()
+{
+	if (!PlayerPawn || bOtherPawn) return;
+	FHitResult H;
+	FCollisionQueryParams Q(SCENE_QUERY_STAT(SunsetGround), false, PlayerPawn.Get());
+	Q.AddIgnoredActor(this);
+	const FVector From = PlayerLoc + FVector(0, 0, 50);
+	if (!GetWorld()->LineTraceSingleByChannel(H, From, From - FVector(0, 0, 600), ECC_Visibility, Q)) return;
+	PlayerGround = H.ImpactPoint;
+	bHaveGround = true;
+	if (H.ImpactNormal.Z < 0.8f) return;
+	if (Trail.Num() > 0 && FVector::Dist(Trail.Last(), PlayerGround) > 6000.f)
+	{
+		// a jump (the drone, a restart): the way here is not known
+		Trail.Reset();
+		for (FSunsetCop& C : Cops) C.TrailIndex = -1;
+	}
+	if (Trail.Num() == 0 || FVector::Dist(Trail.Last(), PlayerGround) > 800.f)
+	{
+		Trail.Add(PlayerGround);
+		if (Trail.Num() > 600)
+		{
+			Trail.RemoveAt(0, 100);
+			for (FSunsetCop& C : Cops) C.TrailIndex = FMath::Max(-1, C.TrailIndex - 100);
+		}
+	}
+}
+
+void ASunsetCityDirector::HandleKeys(APlayerController* PC, float Real)
+{
+	auto Pressed = [PC](const FKey& K) { return PC->WasInputKeyJustPressed(K); };
+	auto Down = [PC](const FKey& K) { return PC->IsInputKeyDown(K); };
+
+	if (Pressed(EKeys::F1)) Hud.bHelp = !Hud.bHelp;
+	if (Pressed(EKeys::F10))
+	{
+		const int32 Next = (FSunsetCityGraphics::Saved() + 1) % 3;
+		FSunsetCityGraphics::Apply(GetWorld(), Next);
+		Hud.Preset = FSunsetCityGraphics::Name(Next);
+		Note(FString::Printf(TEXT("Graphics: %s"), *Hud.Preset));
+	}
+	if (SlowMo > 0.f) return;
+
+	Cooldown = FMath::Max(0.f, Cooldown - Real);
+	if (Reload > 0.f)
+	{
+		Reload -= Real;
+		if (Reload <= 0.f) { Reload = 0.f; Ammo = 12; }
+	}
+	bAiming = bOnFoot && (Down(EKeys::RightMouseButton) || PC->GetInputAnalogKeyState(EKeys::Gamepad_LeftTriggerAxis) > 0.4f);
+	if (bOnFoot && (Pressed(EKeys::LeftMouseButton) || Pressed(EKeys::Gamepad_RightTrigger))) Fire(PC);
+	if (bOnFoot && (Pressed(EKeys::R) || Pressed(EKeys::Gamepad_FaceButton_Left)) && Ammo < 12 && Reload <= 0.f) Reload = 1.4f;
+	if (Pressed(EKeys::E) || Pressed(EKeys::Gamepad_DPad_Up)) StartHoldUp(PC);
+
+	// aiming brings the camera in a little
+	Zoom = FMath::FInterpTo(Zoom, bAiming ? 1.f : 0.f, Real, 10.f);
+	if (APlayerCameraManager* Cam = PC->PlayerCameraManager)
+	{
+		if (Zoom > 0.002f)
+		{
+			if (DefaultFov <= 0.f) DefaultFov = Cam->GetFOVAngle();
+			Cam->SetFOV(FMath::Lerp(DefaultFov, DefaultFov * 0.68f, Zoom));
+		}
+		else if (DefaultFov > 0.f) { Cam->UnlockFOV(); DefaultFov = 0.f; }
+	}
+}
+
+void ASunsetCityDirector::Fire(APlayerController* PC)
+{
+	if (!bOnFoot || Reload > 0.f || Cooldown > 0.f || !PlayerPawn.Get()) return;
+	if (Ammo <= 0) { Reload = 1.4f; return; }
+	--Ammo;
+	Cooldown = 0.16f;
+	if (Ammo == 0) Reload = 1.4f;
+
+	const float Spread = bAiming ? 0.004f : 0.02f + FMath::Min(PlayerVel.Size() / 600.f, 1.f) * 0.02f;
+	const FVector Dir = FMath::VRandCone(CamRot.Vector(), Spread);
+	const FVector Start = CamLoc + Dir * FMath::Max(0.f, float(FVector::DotProduct(PlayerEye - CamLoc, Dir)));
+	FCollisionQueryParams Q(SCENE_QUERY_STAT(SunsetShot), true, PlayerPawn.Get());
+	Q.AddIgnoredActor(this);
+	FHitResult H;
+	bool bHit = GetWorld()->LineTraceSingleByChannel(H, Start, Start + Dir * 40000.f, ECC_Visibility, Q);
+	FVector End = bHit ? FVector(H.ImpactPoint) : Start + Dir * 40000.f;
+
+	// from the gun hand (City Sample's people have a hand_r bone), else from in front of the chest
+	FVector Muzzle = PlayerEye - FVector(0, 0, 40) + PlayerPawn->GetActorForwardVector() * 40.f + PlayerPawn->GetActorRightVector() * 20.f;
+	TArray<USkeletalMeshComponent*> Meshes;
+	PlayerPawn->GetComponents<USkeletalMeshComponent>(Meshes);
+	for (USkeletalMeshComponent* S : Meshes)
+	{
+		if (S && S->DoesSocketExist(TEXT("hand_r"))) { Muzzle = S->GetSocketLocation(TEXT("hand_r")) + (End - Muzzle).GetSafeNormal() * 25.f; break; }
+	}
+	// a wall between the gun and what the camera aims at (shooting round a corner) takes the bullet
+	FHitResult H2;
+	if (GetWorld()->LineTraceSingleByChannel(H2, Muzzle, End, ECC_Visibility, Q) && FVector::Dist(H2.ImpactPoint, End) > 30.f)
+	{
+		H = H2; bHit = true; End = H2.ImpactPoint;
+	}
+	Tracer(Muzzle, End, true);
+	if (PlayerGun) PlayerGun->Bang(1.f);
+
+	if (bHit)
+	{
+		if (FSunsetCop* C = CopOf(H.GetActor()))
+		{
+			if (!C->bWrecked && --C->Health <= 0) WreckCop(*C);
+			if (Wanted < 2) SetWanted(2, TEXT("You shot at the police"));
+		}
+		if (UPrimitiveComponent* Prim = H.GetComponent())
+		{
+			if (Prim->IsSimulatingPhysics()) Prim->AddImpulseAtLocation(Dir * 40000.f, H.ImpactPoint);
+		}
+	}
+	++ShotsHeard;
+	ShotsDecay = 0.f;
+	if (Wanted == 0 && bAnySees) SetWanted(1, TEXT("The police saw you shoot"));
+	else if (Wanted == 0 && ShotsHeard >= 3 && CallDelay < 0.f) CallDelay = 5.f;
+}
+
+void ASunsetCityDirector::StartHoldUp(APlayerController* PC)
+{
+	if (!bOnFoot || HoldUp >= 0.f || !PlayerPawn.Get()) return;
+	FVector F = CamRot.Vector();
+	F.Z = 0.f;
+	F = F.GetSafeNormal();
+	FCollisionQueryParams Q(SCENE_QUERY_STAT(SunsetShop), false, PlayerPawn.Get());
+	Q.AddIgnoredActor(this);
+	FHitResult H;
+	const FVector A = PlayerEye - FVector(0, 0, 40);
+	const bool bWall = GetWorld()->LineTraceSingleByChannel(H, A, A + F * 250.f, ECC_Visibility, Q)
+		&& FMath::Abs(H.ImpactNormal.Z) < 0.35f && !Cast<APawn>(H.GetActor())
+		&& H.GetComponent() && H.GetComponent()->Mobility != EComponentMobility::Movable;
+	if (!bWall) { Note(TEXT("Walk up to a shop front or a cash machine, face it and press E.")); return; }
+	const FIntPoint Cell(FMath::FloorToInt(H.ImpactPoint.X / 4000.f), FMath::FloorToInt(H.ImpactPoint.Y / 4000.f));
+	const double Now = GetWorld()->GetTimeSeconds();
+	if (const double* T = HeldUp.Find(Cell))
+	{
+		if (Now - *T < 300.0) { Note(TEXT("This place was held up a moment ago: there is nothing left. Try another street.")); return; }
+	}
+	HeldUp.Add(Cell, Now);
+	HoldUp = 0.f;
+	HoldUpAt = PlayerLoc;
+	Say(TEXT("HOLD-UP"), TEXT("Stay close until the money is in the bag"));
+}
+
+void ASunsetCityDirector::UpdateHoldUp(float Dt)
+{
+	if (HoldUp < 0.f) return;
+	if (!bOnFoot || FVector::Dist2D(PlayerLoc, HoldUpAt) > 450.f) { HoldUp = -1.f; Note(TEXT("You left before the money was in the bag.")); return; }
+	const float Before = HoldUp;
+	HoldUp += Dt;
+	if (Before < 2.f && HoldUp >= 2.f && Wanted < 1) SetWanted(1, TEXT("The alarm is ringing"));
+	if (HoldUp >= HoldUpSeconds)
+	{
+		const int64 Got = int64(FMath::RandRange(6, 35)) * 100;
+		AddMoney(Got);
+		HoldUp = -1.f;
+		if (Wanted < 2) SetWanted(2);
+		Say(TEXT("+") + Dollars(Got), TEXT("Now get away"));
+	}
+}
+
+void ASunsetCityDirector::UpdateHealth(float Dt)
+{
+	SinceHurt += Dt;
+	if (SinceHurt > 6.f && Health < 50.f) Health = FMath::Min(50.f, Health + 4.f * Dt);       // (on your own you get back to half)
+}
+
+void ASunsetCityDirector::Hurt(float Amount)
+{
+	if (SlowMo > 0.f) return;
+	Health -= Amount;
+	SinceHurt = 0.f;
+	Hud.Hurt = 1.f;
+	if (Health <= 0.f) Wasted();
+}
+
+void ASunsetCityDirector::Busted()
+{
+	EndOfChase(TEXT("BUSTED"), FMath::Min<int64>(Money, 500 + Money / 10));
+}
+
+void ASunsetCityDirector::Wasted()
+{
+	EndOfChase(TEXT("WASTED"), FMath::Min<int64>(Money, 1000));
+}
+
+void ASunsetCityDirector::EndOfChase(const FString& Text, int64 Fine)
+{
+	AddMoney(-Fine);
+	Say(Text, Fine > 0 ? FString::Printf(TEXT("It cost you %s"), *Dollars(Fine)) : FString());
+	Hud.BigTime = 4.f;
+	SetWanted(0);
+	Health = 100.f;
+	Ammo = 12;
+	Reload = 0.f;
+	HoldUp = -1.f;
+	BustTime = 0.f;
+	SlowMo = 2.5f;
+	UGameplayStatics::SetGlobalTimeDilation(GetWorld(), 0.25f);
+	if (APlayerController* PC = GetWorld()->GetFirstPlayerController()) PC->SetIgnoreMoveInput(true);
+}
+
+void ASunsetCityDirector::AddMoney(int64 Amount)
+{
+	Money = FMath::Max<int64>(0, Money + Amount);
+	if (GConfig)
+	{
+		GConfig->SetString(Section, TEXT("Money"), *LexToString(Money), GGameUserSettingsIni);
+		GConfig->Flush(false, GGameUserSettingsIni);
+	}
+}
+
+// ------------------------------------------------------------------------------------------------------------------------ the police
+
+void ASunsetCityDirector::SetWanted(int32 Stars, const TCHAR* Why)
+{
+	Stars = FMath::Clamp(Stars, 0, 5);
+	if (Stars == Wanted) return;
+	if (Stars > Wanted)
+	{
+		LastStarUp = GetWorld()->GetTimeSeconds();
+		Unseen = 0.f;
+		if (Wanted == 0) SpawnTimer = 2.f;
+	}
+	const bool bUp = Stars > Wanted;
+	Wanted = Stars;
+	if (Why) Note(Why);
+	if (bUp && bSearched && PoliceCarClasses.Num() == 0) Note(TEXT("No car was found for the police: see the log, or name one with sc.PoliceCar"));
+}
+
+void ASunsetCityDirector::FindPoliceCars()
+{
+	// A car named in the console or on the command line (-ExecCmds="sc.PoliceCar /Game/...") comes first.
+	const FString Named = CVarScPoliceCar.GetValueOnGameThread();
+	if (!Named.IsEmpty())
+	{
+		UClass* C = LoadObject<UClass>(nullptr, *Named);
+		if (C && C->IsChildOf(APawn::StaticClass())) { PoliceCarClasses.Add(C); bSearched = true; return; }
+		UE_LOG(LogTemp, Warning, TEXT("Sunset City: sc.PoliceCar %s is not a pawn class; looking for City Sample's cars instead."), *Named);
+	}
+	IAssetRegistry& AR = FModuleManager::LoadModuleChecked<FAssetRegistryModule>(TEXT("AssetRegistry")).Get();
+	if (AR.IsLoadingAssets()) return;          // (still reading the project's files: try again in a few seconds)
+	bSearched = true;
+
+	// City Sample's drivable cars are blueprints whose names end in _Sandbox (or that come from its vehicle class); cars before
+	// trucks, vans and buses, and nothing that is only a parent of others.
+	FARFilter F;
+	F.ClassPaths.Add(UBlueprint::StaticClass()->GetClassPathName());
+	F.PackagePaths.Add(TEXT("/Game"));
+	F.bRecursivePaths = true;
+	TArray<FAssetData> Found;
+	AR.GetAssets(F, Found);
+	TArray<TPair<int32, FString>> Ranked;
+	for (const FAssetData& A : Found)
+	{
+		const FString N = A.AssetName.ToString();
+		FString Parent;
+		A.GetTagValue(FName(TEXT("NativeParentClass")), Parent);
+		const bool bSandbox = N.EndsWith(TEXT("_Sandbox"));
+		const bool bVehicle = Parent.Contains(TEXT("WheeledVehiclePawn")) || Parent.Contains(TEXT("VehicleBase"));
+		if (!bSandbox && !bVehicle) continue;
+		if (N.Contains(TEXT("Base")) || N.Contains(TEXT("Parent")) || N.Contains(TEXT("Template")) || N.Contains(TEXT("Drone"))) continue;
+		int32 Score = bSandbox ? 0 : 10;
+		if (N.Contains(TEXT("Truck")) || N.Contains(TEXT("Bus")) || N.Contains(TEXT("Van")) || N.Contains(TEXT("Bike")) || N.Contains(TEXT("Moto"))) Score += 5;
+		Ranked.Add(TPair<int32, FString>(Score, A.GetObjectPathString() + TEXT("_C")));
+	}
+	Ranked.Sort([](const TPair<int32, FString>& X, const TPair<int32, FString>& Y) { return X.Key != Y.Key ? X.Key < Y.Key : X.Value < Y.Value; });
+	int32 Tried = 0;
+	for (const TPair<int32, FString>& R : Ranked)
+	{
+		if (PoliceCarClasses.Num() >= 4 || ++Tried > 10) break;
+		UClass* C = LoadObject<UClass>(nullptr, *R.Value);
+		if (C && C->IsChildOf(APawn::StaticClass()) && !C->HasAnyClassFlags(CLASS_Abstract))
+		{
+			PoliceCarClasses.Add(C);
+			UE_LOG(LogTemp, Log, TEXT("Sunset City: police car %s"), *R.Value);
+		}
+	}
+	if (PoliceCarClasses.Num() == 0)
+	{
+		UE_LOG(LogTemp, Warning, TEXT("Sunset City: no drivable cars found for the police (looked for blueprints ending in _Sandbox). Name one with sc.PoliceCar."));
+	}
+}
+
+void ASunsetCityDirector::UpdateWanted(float Dt)
+{
+	if (!bSearched)
+	{
+		SearchRetry -= Dt;
+		if (SearchRetry <= 0.f) { SearchRetry = 5.f; FindPoliceCars(); }
+	}
+	// gunfire that people hear: after a few shots, someone calls the police
+	ShotsDecay += Dt;
+	if (ShotsDecay > 20.f) ShotsHeard = 0;
+	if (CallDelay >= 0.f)
+	{
+		CallDelay -= Dt;
+		if (CallDelay < 0.f && Wanted == 0) SetWanted(1, TEXT("Someone called the police"));
+	}
+	// the police coming: more cars for more stars
+	static const int32 CarsFor[6] = { 0, 1, 2, 3, 4, 6 };
+	int32 Active = 0;
+	for (const FSunsetCop& C : Cops) if (!C.bWrecked && IsValid(C.Car)) ++Active;
+	SpawnTimer -= Dt;
+	if (Wanted > 0 && PoliceCarClasses.Num() > 0 && SpawnTimer <= 0.f && Active < FMath::Min(CarsFor[Wanted], CVarScMaxCops.GetValueOnGameThread()))
+	{
+		SpawnTimer = SpawnCop() ? 3.5f : 1.f;
+	}
+	if (Wanted == 0) { BustTime = 0.f; return; }
+	// out of their sight long enough, and they lose you
+	if (bAnySees) Unseen = 0.f; else Unseen += Dt;
+	if (Unseen > 10.f + 4.f * Wanted)
+	{
+		SetWanted(0);
+		Say(TEXT("YOU LOST THEM"));
+		return;
+	}
+	// standing still next to a police car that has stopped by you: arrested
+	if (bNearArrest && bOnFoot && PlayerVel.Size2D() < 250.f) BustTime += Dt;
+	else BustTime = FMath::Max(0.f, BustTime - Dt * 0.7f);
+	if (BustTime > BustSeconds) Busted();
+}
+
+bool ASunsetCityDirector::SpawnCop()
+{
+	FVector Loc;
+	FRotator Rot;
+	if (!PlaceForCop(Loc, Rot)) return false;
+	const TSubclassOf<APawn> Cls = PoliceCarClasses[FMath::RandRange(0, PoliceCarClasses.Num() - 1)];
+	FActorSpawnParameters P;
+	P.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AdjustIfPossibleButDontSpawnIfColliding;
+	APawn* Car = GetWorld()->SpawnActor<APawn>(Cls, Loc, Rot, P);
+	if (!Car) return false;
+	UChaosVehicleMovementComponent* M = Car->FindComponentByClass<UChaosVehicleMovementComponent>();
+	if (!M)
+	{
+		UE_LOG(LogTemp, Warning, TEXT("Sunset City: %s has no Chaos vehicle movement, so it cannot be a police car."), *Cls->GetName());
+		Car->Destroy();
+		PoliceCarClasses.Remove(Cls);
+		return false;
+	}
+	if (!Car->GetController()) Car->SpawnDefaultController();
+	M->SetRequiresControllerForInputs(false);
+	if (UPrimitiveComponent* R = Cast<UPrimitiveComponent>(Car->GetRootComponent())) R->WakeAllRigidBodies();
+	FSunsetCop& C = Cops.AddDefaulted_GetRef();
+	C.Car = Car;
+	C.Move = M;
+	C.ShotTimer = FMath::FRandRange(1.f, 2.f);
+	DressCop(C);
+	return true;
+}
+
+bool ASunsetCityDirector::GroundAt(const FVector& Near, FVector& Out) const
+{
+	FHitResult H;
+	FCollisionQueryParams Q(SCENE_QUERY_STAT(SunsetCopGround), false, PlayerPawn.Get());
+	Q.AddIgnoredActor(this);
+	if (!GetWorld()->LineTraceSingleByChannel(H, Near + FVector(0, 0, 300), Near - FVector(0, 0, 800), ECC_Visibility, Q)) return false;
+	if (H.ImpactNormal.Z < 0.85f || Cast<APawn>(H.GetActor())) return false;
+	Out = H.ImpactPoint;
+	return true;
+}
+
+bool ASunsetCityDirector::RoomForCar(const FVector& Ground, const FRotator& Facing) const
+{
+	FCollisionQueryParams Q(SCENE_QUERY_STAT(SunsetCopRoom), false, this);
+	return !GetWorld()->OverlapBlockingTestByProfile(Ground + FVector(0, 0, 115), Facing.Quaternion(), TEXT("Vehicle"), FCollisionShape::MakeBox(FVector(280.f, 120.f, 70.f)), Q)
+		&& Clear(Ground + FVector(0, 0, 200), Ground + FVector(0, 0, 1200));         // (open sky above: not under a building)
+}
+
+bool ASunsetCityDirector::PlaceForCop(FVector& OutLoc, FRotator& OutRot) const
+{
+	// Back along the way the player came, 90 to 200 m by road, where the camera cannot see: the police arrive the way you went.
+	float Path = 0.f;
+	for (int32 i = Trail.Num() - 1; i > 0; --i)
+	{
+		Path += FVector::Dist(Trail[i], Trail[i - 1]);
+		if (Path < 9000.f) continue;
+		if (Path > 20000.f) break;
+		const FVector& T = Trail[i - 1];
+		if (FVector::Dist(T, PlayerLoc) < 5000.f || OnCamera(T + FVector(0, 0, 150))) continue;
+		FVector G;
+		if (!GroundAt(T, G)) continue;
+		FRotator R = (Trail[i] - Trail[i - 1]).GetSafeNormal2D().Rotation();
+		R.Pitch = 0.f; R.Roll = 0.f;
+		if (!RoomForCar(G, R)) continue;
+		OutLoc = G + FVector(0, 0, 60);
+		OutRot = R;
+		return true;
+	}
+	// Otherwise somewhere round about at the player's level, out of sight, with open sky above.
+	const float Level = bHaveGround ? PlayerGround.Z : PlayerLoc.Z - 90.f;
+	for (int32 t = 0; t < 24; ++t)
+	{
+		const float A = FMath::FRand() * 2.f * PI, D = FMath::FRandRange(6000.f, 11000.f);
+		FVector G;
+		if (!GroundAt(FVector(PlayerLoc.X + FMath::Cos(A) * D, PlayerLoc.Y + FMath::Sin(A) * D, Level), G)) continue;
+		if (FMath::Abs(G.Z - Level) > 600.f || OnCamera(G + FVector(0, 0, 150))) continue;
+		FRotator R = (PlayerLoc - G).GetSafeNormal2D().Rotation();
+		R.Pitch = 0.f; R.Roll = 0.f;
+		if (!RoomForCar(G, R)) continue;
+		OutLoc = G + FVector(0, 0, 60);
+		OutRot = R;
+		return true;
+	}
+	return false;
+}
+
+void ASunsetCityDirector::DressCop(FSunsetCop& Cop)
+{
+	APawn* Car = Cop.Car;
+	USceneComponent* Root = Car->GetRootComponent();
+	const FBox B = Car->CalculateComponentsBoundingBoxInLocalSpace(true);
+	const float Top = B.IsValid ? float(B.Max.Z) : 150.f;
+	const float X = B.IsValid ? float(B.GetCenter().X - B.GetExtent().X * 0.1) : 0.f;
+
+	// the light bar: a dark base with a red half and a blue half that light up
+	auto Part = [&](const FVector& Rel, const FVector& Scale, UMaterialInterface* Mat)
+	{
+		UStaticMeshComponent* M = NewObject<UStaticMeshComponent>(Car);
+		M->SetStaticMesh(Cube);
+		M->SetMobility(EComponentMobility::Movable);
+		M->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		M->SetupAttachment(Root);
+		M->SetRelativeLocation(Rel);
+		M->SetRelativeScale3D(Scale);
+		if (Mat) M->SetMaterial(0, Mat);
+		M->RegisterComponent();
+		return M;
+	};
+	Part(FVector(X, 0, Top + 3.f), FVector(0.32f, 1.3f, 0.06f), Tint(Glow, Car, FLinearColor(0.01f, 0.01f, 0.012f)));
+	UMaterialInstanceDynamic* Red = Tint(Glow, Car, FLinearColor(0.3f, 0.01f, 0.01f));
+	UMaterialInstanceDynamic* Blue = Tint(Glow, Car, FLinearColor(0.01f, 0.03f, 0.3f));
+	Part(FVector(X, -32.f, Top + 10.f), FVector(0.25f, 0.6f, 0.09f), Red)->SetCastShadow(false);
+	Part(FVector(X, 32.f, Top + 10.f), FVector(0.25f, 0.6f, 0.09f), Blue)->SetCastShadow(false);
+	Cop.Lamps.Add(Red);
+	Cop.Lamps.Add(Blue);
+
+	// and the light they throw on the street and the buildings round about
+	for (int32 i = 0; i < 2; ++i)
+	{
+		UPointLightComponent* L = NewObject<UPointLightComponent>(Car);
+		L->SetMobility(EComponentMobility::Movable);
+		L->SetupAttachment(Root);
+		L->SetRelativeLocation(FVector(X, i == 0 ? -45.f : 45.f, Top + 30.f));
+		L->SetIntensityUnits(ELightUnits::Candelas);
+		L->SetIntensity(0.f);
+		L->SetLightColor(i == 0 ? FLinearColor(1.f, 0.04f, 0.02f) : FLinearColor(0.05f, 0.2f, 1.f));
+		L->SetAttenuationRadius(2500.f);
+		L->SetSourceRadius(12.f);
+		L->SetCastShadows(false);
+		L->RegisterComponent();
+		Cop.Lights.Add(L);
+	}
+
+	Cop.Siren = NewObject<USunsetCitySynth>(Car);
+	Cop.Siren->Setup(true, true, 25000.f);
+	Cop.Siren->SetupAttachment(Root);
+	Cop.Siren->RegisterComponent();
+	Cop.Siren->Start();
+	Cop.Gun = NewObject<USunsetCitySynth>(Car);
+	Cop.Gun->Setup(false, true, 15000.f);
+	Cop.Gun->SetupAttachment(Root);
+	Cop.Gun->RegisterComponent();
+	Cop.Gun->Start();
+}
+
+void ASunsetCityDirector::DriveCop(FSunsetCop& Cop, float Dt)
+{
+	APawn* Car = Cop.Car;
+	UChaosVehicleMovementComponent* M = Cop.Move;
+	const FVector L = Car->GetActorLocation();
+	const float Dist = FVector::Dist(L, PlayerLoc);
+	const float Speed = M ? M->GetForwardSpeed() : 0.f;
+	if (!Cop.bWrecked && Car->GetActorUpVector().Z < 0.3f) WreckCop(Cop);           // (on its side or its roof)
+	const bool bChasing = Wanted > 0 && !Cop.bWrecked;
+
+	// lights: two quick red flashes, then two blue
+	Cop.Flash += Dt;
+	const float T = FMath::Fmod(Cop.Flash, 0.8f);
+	const bool bRed = bChasing && (T < 0.07f || (T > 0.14f && T < 0.21f));
+	const bool bBlue = bChasing && ((T > 0.4f && T < 0.47f) || (T > 0.54f && T < 0.61f));
+	if (Cop.Lights.Num() == 2)
+	{
+		Cop.Lights[0]->SetIntensity(bRed ? 2500.f : 0.f);
+		Cop.Lights[1]->SetIntensity(bBlue ? 3200.f : 0.f);
+	}
+	if (Cop.Lamps.Num() == 2)
+	{
+		if (Cop.Lamps[0]) Cop.Lamps[0]->SetVectorParameterValue(TEXT("Color"), bRed ? FLinearColor(80.f, 3.f, 1.5f) : FLinearColor(0.3f, 0.01f, 0.01f));
+		if (Cop.Lamps[1]) Cop.Lamps[1]->SetVectorParameterValue(TEXT("Color"), bBlue ? FLinearColor(3.f, 12.f, 100.f) : FLinearColor(0.01f, 0.03f, 0.3f));
+	}
+	if (Cop.Siren) Cop.Siren->SetSiren(bChasing);
+
+	if (!bChasing || !M)
+	{
+		if (M) { M->SetThrottleInput(0.f); M->SetBrakeInput(0.f); M->SetSteeringInput(0.f); M->SetHandbrakeInput(true); }
+		Cop.Idle += Dt;
+		Cop.bSees = false;
+		return;
+	}
+	Cop.Idle = 0.f;
+
+	// can they see you? (a clear line from the car's roof to your head: walls, buildings and other cars are in the way)
+	Cop.bSees = !bOtherPawn && Dist < 9000.f && Clear(L + FVector(0, 0, 140), PlayerEye, Car, PlayerPawn.Get());
+	if (Cop.bSees && Dist < 900.f && FMath::Abs(Speed) < 300.f) bNearArrest = true;
+
+	// where to drive: straight at you when you are close and in sight; otherwise along the way you went
+	FVector Target = PlayerLoc;
+	const bool bDirect = Cop.bSees && Dist < 4000.f;
+	if (!bDirect && Trail.Num() > 1)
+	{
+		const int32 From = Cop.TrailIndex < 0 ? 0 : FMath::Max(0, Cop.TrailIndex - 4);
+		const int32 To = Cop.TrailIndex < 0 ? Trail.Num() - 1 : FMath::Min(Trail.Num() - 1, Cop.TrailIndex + 25);
+		int32 Best = From;
+		double BestD = 1e30;
+		for (int32 i = From; i <= To; ++i)
+		{
+			const double D = FVector::DistSquared2D(Trail[i], L);
+			if (D < BestD) { BestD = D; Best = i; }
+		}
+		if (BestD < FMath::Square(3500.0))
+		{
+			Cop.TrailIndex = Best;
+			float Ahead = 1500.f + FMath::Max(0.f, Speed) * 0.5f;
+			int32 k = Best;
+			while (k + 1 < Trail.Num() && Ahead > 0.f) { Ahead -= FVector::Dist2D(Trail[k], Trail[k + 1]); ++k; }
+			Target = (k == Trail.Num() - 1) ? PlayerLoc : Trail[k];
+		}
+		else
+		{
+			Target = Trail[Best];          // (off the way: back onto it first)
+			Cop.TrailIndex = -1;
+		}
+	}
+
+	const FVector Local = Car->GetActorTransform().InverseTransformVectorNoScale(Target - L);
+	const float Ang = FMath::Atan2(float(Local.Y), float(Local.X));
+	float Steer = FMath::Clamp(Ang * 1.8f, -1.f, 1.f);
+
+	// feelers ahead: steer round what is in the way
+	const FVector Fwd = Car->GetActorForwardVector(), Right = Car->GetActorRightVector();
+	const float Look = FMath::Clamp(FMath::Abs(Speed) * 0.9f, 700.f, 2400.f);
+	const FVector Eye = L + FVector(0, 0, 70) + Fwd * 260.f;
+	auto Free = [&](const FVector& D)
+	{
+		FCollisionQueryParams Q(SCENE_QUERY_STAT(SunsetFeeler), false, Car);
+		Q.AddIgnoredActor(this);
+		if (PlayerPawn.Get()) Q.AddIgnoredActor(PlayerPawn.Get());
+		FHitResult H;
+		return GetWorld()->LineTraceSingleByChannel(H, Eye, Eye + D * Look, ECC_Visibility, Q) ? H.Distance / Look : 1.f;
+	};
+	const float C0 = Free(Fwd), CL = Free((Fwd - Right * 0.45f).GetSafeNormal()), CR = Free((Fwd + Right * 0.45f).GetSafeNormal());
+	Steer += (CR - CL) * 1.2f;
+	if (C0 < 0.5f) Steer += (CR >= CL ? 1.f : -1.f) * (0.5f - C0) * 3.f;
+	Steer = FMath::Clamp(Steer, -1.f, 1.f);
+
+	// speed: fast on the straight, slower into turns and towards what is in the way, and pull up next to you
+	float Desired = FMath::Lerp(2600.f, 700.f, FMath::Clamp(FMath::Abs(Ang) / 1.2f, 0.f, 1.f));
+	Desired = FMath::Min(Desired, 600.f + 2800.f * C0);
+	if (bDirect) Desired = FMath::Min(Desired, FMath::Max(0.f, (Dist - 650.f) * 1.1f));
+	float Throttle = 0.f, Brake = 0.f;
+	if (Speed < Desired - 100.f) Throttle = FMath::Clamp((Desired - Speed) / 700.f, 0.35f, 1.f);
+	else if (Speed > Desired + 250.f) Brake = FMath::Clamp((Speed - Desired) / 900.f, 0.2f, 1.f);
+
+	// turning round when you are behind, and backing out when stuck
+	if (Cop.ReverseTime <= 0.f)
+	{
+		if (FMath::Abs(Ang) > 2.f && Speed < 600.f && Dist > 900.f) { Cop.ReverseTime = 1.4f; Cop.ReverseSteer = Ang > 0.f ? -1.f : 1.f; }
+		if (Throttle > 0.3f && FMath::Abs(Speed) < 80.f) Cop.StuckTime += Dt; else Cop.StuckTime = FMath::Max(0.f, Cop.StuckTime - Dt);
+		if (Cop.StuckTime > 1.6f) { Cop.ReverseTime = 1.5f; Cop.ReverseSteer = Steer > 0.f ? -1.f : 1.f; Cop.StuckTime = 0.f; }
+	}
+	if (Cop.ReverseTime > 0.f)
+	{
+		Cop.ReverseTime -= Dt;
+		Throttle = 0.f;
+		Brake = 1.f;            // (a stopped car's brake is reverse)
+		Steer = Cop.ReverseSteer;
+	}
+	M->SetHandbrakeInput(false);
+	M->SetThrottleInput(Throttle);
+	M->SetBrakeInput(Brake);
+	M->SetSteeringInput(Steer);
+
+	// from two stars they shoot, when they can see you
+	if (Wanted >= 2 && Cop.bSees && Dist < 4500.f && SlowMo <= 0.f)
+	{
+		Cop.ShotTimer -= Dt;
+		if (Cop.ShotTimer <= 0.f)
+		{
+			Cop.ShotTimer = FMath::FRandRange(0.6f, 1.3f) * (1.3f - 0.1f * Wanted);
+			CopShoots(Cop);
+		}
+	}
+}
+
+void ASunsetCityDirector::CopShoots(FSunsetCop& Cop)
+{
+	const FVector L = Cop.Car->GetActorLocation();
+	const FVector From = L + FVector(0, 0, 135) + (PlayerEye - L).GetSafeNormal2D() * 140.f;
+	const FVector Aim = PlayerEye - FVector(0, 0, 25);
+	if (!Clear(From, Aim, Cop.Car.Get(), PlayerPawn.Get())) return;               // never through a wall
+	const float Dist = FVector::Dist(From, Aim);
+	float Chance = 0.18f + 0.42f * (1.f - FMath::Clamp(Dist / 4500.f, 0.f, 1.f));
+	if (bInCar) Chance *= 0.6f;
+	if (PlayerVel.Size() > 500.f) Chance *= 0.6f;
+	const bool bHits = FMath::FRand() < Chance;
+	FVector End = Aim;
+	if (!bHits)
+	{
+		const FVector Dir = (Aim - From).GetSafeNormal();
+		FVector Side = FVector::CrossProduct(Dir, FVector::UpVector).GetSafeNormal();
+		if (Side.IsNearlyZero()) Side = FVector::RightVector;
+		const FVector Up = FVector::CrossProduct(Side, Dir);
+		const float A = FMath::FRand() * 2.f * PI;
+		End = Aim + (Side * FMath::Cos(A) + Up * FMath::Sin(A)) * FMath::FRandRange(120.f, 260.f);
+		End = From + (End - From).GetSafeNormal() * (Dist + 3000.f);
+		FCollisionQueryParams Q(SCENE_QUERY_STAT(SunsetCopMiss), false, Cop.Car.Get());
+		Q.AddIgnoredActor(this);
+		FHitResult H;
+		if (GetWorld()->LineTraceSingleByChannel(H, From, End, ECC_Visibility, Q)) End = H.ImpactPoint;
+	}
+	Tracer(From, End, false);
+	if (Cop.Gun) Cop.Gun->Bang(0.9f);
+	if (bHits) Hurt(bInCar ? 4.f : 7.f);
+}
+
+void ASunsetCityDirector::WreckCop(FSunsetCop& Cop)
+{
+	Cop.bWrecked = true;
+	Cop.Health = 0;
+	for (UPointLightComponent* L : Cop.Lights) if (L) L->SetIntensity(0.f);
+	if (Cop.Siren) Cop.Siren->SetSiren(false);
+	if (Cop.Move) { Cop.Move->SetThrottleInput(0.f); Cop.Move->SetHandbrakeInput(true); }
+	Note(TEXT("Police car out of action"));
+	if (Wanted > 0 && GetWorld()->GetTimeSeconds() - LastStarUp > 15.f) SetWanted(Wanted + 1);
+}
+
+void ASunsetCityDirector::RemoveCop(int32 Index)
+{
+	if (IsValid(Cops[Index].Car)) Cops[Index].Car->Destroy();
+	Cops.RemoveAt(Index);
+}
+
+FSunsetCop* ASunsetCityDirector::CopOf(const AActor* Actor)
+{
+	if (!Actor) return nullptr;
+	for (FSunsetCop& C : Cops) if (C.Car.Get() == Actor) return &C;
+	return nullptr;
+}
+
+// ------------------------------------------------------------------------------------------------------------------------ effects and looking
+
+void ASunsetCityDirector::Tracer(const FVector& From, const FVector& To, bool bPlayer)
+{
+	FSunsetTracer* T = nullptr;
+	for (FSunsetTracer& X : Tracers) if (X.Life <= 0.f) { T = &X; break; }
+	if (!T)
+	{
+		if (Tracers.Num() >= 24) T = &Tracers[0];
+		else
+		{
+			T = &Tracers.AddDefaulted_GetRef();
+			UStaticMeshComponent* M = NewObject<UStaticMeshComponent>(this);
+			M->SetStaticMesh(Cube);
+			M->SetMobility(EComponentMobility::Movable);
+			M->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+			M->SetCastShadow(false);
+			M->SetupAttachment(GetRootComponent());
+			M->SetUsingAbsoluteLocation(true);
+			M->SetUsingAbsoluteRotation(true);
+			M->SetUsingAbsoluteScale(true);
+			if (UMaterialInstanceDynamic* D = Tint(GlowAdd, this, FLinearColor(30.f, 18.f, 8.f))) M->SetMaterial(0, D);
+			M->SetVisibility(false);
+			M->RegisterComponent();
+			UPointLightComponent* L = NewObject<UPointLightComponent>(this);
+			L->SetMobility(EComponentMobility::Movable);
+			L->SetupAttachment(GetRootComponent());
+			L->SetUsingAbsoluteLocation(true);
+			L->SetIntensityUnits(ELightUnits::Candelas);
+			L->SetIntensity(0.f);
+			L->SetLightColor(FLinearColor(1.f, 0.72f, 0.4f));
+			L->SetAttenuationRadius(900.f);
+			L->SetCastShadows(false);
+			L->RegisterComponent();
+			T->Mesh = M;
+			T->Light = L;
+		}
+	}
+	T->From = From;
+	T->To = To;
+	T->Life = 0.07f;
+	if (T->Mesh) T->Mesh->SetVisibility(true);
+	if (T->Light)
+	{
+		T->Light->SetWorldLocation(From + (To - From).GetSafeNormal() * 30.f);
+		T->Light->SetIntensity(bPlayer ? 4000.f : 2500.f);        // the muzzle flash
+	}
+}
+
+void ASunsetCityDirector::UpdateEffects(float Real)
+{
+	for (FSunsetTracer& T : Tracers)
+	{
+		if (T.Life <= 0.f) continue;
+		T.Life -= Real;
+		if (T.Life <= 0.f)
+		{
+			if (T.Mesh) T.Mesh->SetVisibility(false);
+			if (T.Light) T.Light->SetIntensity(0.f);
+			continue;
+		}
+		// a short bright streak flying from the gun to where the bullet went
+		const float K = 1.f - T.Life / 0.07f;
+		const FVector D = T.To - T.From;
+		const float Len = D.Size();
+		const float Streak = FMath::Min(Len, 700.f);
+		const FVector Dir = D / FMath::Max(1.f, Len);
+		const FVector Mid = T.From + Dir * (K * (Len - Streak) + Streak * 0.5f);
+		if (T.Mesh)
+		{
+			T.Mesh->SetWorldLocationAndRotation(Mid, Dir.Rotation());
+			T.Mesh->SetWorldScale3D(FVector(Streak / 100.f, 0.012f, 0.012f));
+		}
+		if (T.Light && K > 0.5f) T.Light->SetIntensity(0.f);
+	}
+}
+
+void ASunsetCityDirector::Say(const FString& Big, const FString& Small)
+{
+	Hud.Big = Big;
+	Hud.BigTime = 3.f;
+	if (!Small.IsEmpty()) Note(Small);
+}
+
+void ASunsetCityDirector::Note(const FString& Small)
+{
+	Hud.Small = Small;
+	Hud.SmallTime = 4.f;
+}
+
+bool ASunsetCityDirector::Clear(const FVector& A, const FVector& B, const AActor* Ignore1, const AActor* Ignore2) const
+{
+	FCollisionQueryParams Q(SCENE_QUERY_STAT(SunsetSight), false, this);
+	if (Ignore1) Q.AddIgnoredActor(Ignore1);
+	if (Ignore2) Q.AddIgnoredActor(Ignore2);
+	FHitResult H;
+	return !GetWorld()->LineTraceSingleByChannel(H, A, B, ECC_Visibility, Q);
+}
+
+bool ASunsetCityDirector::OnCamera(const FVector& At) const
+{
+	const FVector V = At - CamLoc;
+	const float D = V.Size();
+	if (D < 1.f) return true;
+	const float Half = FMath::DegreesToRadians(FMath::Min(85.f, CamFov * 0.5f + 15.f));
+	if (FVector::DotProduct(V / D, CamRot.Vector()) < FMath::Cos(Half)) return false;
+	return Clear(CamLoc, At, PlayerPawn.Get());
+}

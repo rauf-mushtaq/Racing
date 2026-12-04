@@ -19,7 +19,7 @@ import * as THREE from 'three';
 import { Walker } from './walker.js';
 import { COPS, preload } from './people.js';
 import { makeGun, placeGun, WEAPONS } from './weapons.js';
-import { raycastStatic } from './police.js';
+import { raycastStatic, wallBetween } from './police.js';
 import { queryColliders } from './city.js';
 import { clamp, damp, lerp, wrapAngle } from './util.js';
 
@@ -103,6 +103,8 @@ class Officer {
       if (cd > 0.9) { move = 1; sprint = cd > 5; tx = this.cover.x; tz = this.cover.z; }                         // run to the spot behind the car
       else { this.peek -= dt; if (this.peek <= 0) { this.peekUp = !this.peekUp; this.peek = this.peekUp ? 1.1 + Math.random() * 0.9 : (reloading ? this.reloadT + 0.3 : 1.2 + Math.random() * 1.6); } crouch = !this.peekUp || reloading; }      // down behind it, then up to fire
     }
+    else if (police.careful && this.los && d < 12) { move = 0.6; back = true; tx = w.x - dx; tz = w.z - dz; }       // (a hostage: keep back, and wait)
+    else if (police.careful && this.los && d < 20) { move = 0; crouch = this.crouching; }
     else if (this.style === 'rush') {
       if (d > 2.6) { move = 1; sprint = d > 16 || (!this.los && d > 8); }
       if (reloading) sprint = false;
@@ -158,7 +160,8 @@ class Officer {
     const mx = ax * move + (-dz / d) * side, mz = az * move + (dx / d) * side;
     w.update(dt, { mx: -mx, my: mz, sprint, jump: false, crouch }, 0, env.obstacles);
     // Shoot (and when the magazine is empty, reload).
-    if (aimWanted && W.aimK > 0.85 && W.draw > 0.85) {
+    if (aimWanted && W.aimK > 0.85 && W.draw > 0.85 && police.holdFire) { this.fireT = Math.max(this.fireT, 0.5); if (!m.holdTold) { m.holdTold = true; env.hud.toast('THE POLICE HOLD THEIR FIRE: YOU HAVE A HOSTAGE', 2.2); } }
+    else if (aimWanted && W.aimK > 0.85 && W.draw > 0.85) {
       this.fireT -= dt;
       if (this.fireT <= 0) {
         this.shoot(P, d, dx, dz, tY); this.mag--;
@@ -172,7 +175,8 @@ class Officer {
     const m = this.mgr, env = m.env, fx = env.police.fx, g = this.gun, W = this.W;
     g.updateMatrixWorld(true); _v.copy(g.userData.muzzle).applyMatrix4(g.matrixWorld); const mx = _v.x, my = _v.y, mz = _v.z;
     // Something in the way (a car, a wall)? The bullet stops there.
-    const blk = env.blocked ? env.blocked(mx, my, mz, P.x, tY, P.z) : null;
+    let blk = env.blocked ? env.blocked(mx, my, mz, P.x, tY, P.z) : null;
+    if (!blk && !env.interior && wallBetween(mx, mz, P.x, P.z)) { let t = 0.6; const L = Math.hypot(P.x - mx, P.z - mz) || 1; while (t < L && !wallBetween(mx, mz, mx + (P.x - mx) * t / L, mz + (P.z - mz) * t / L)) t += 1; blk = { t: Math.max(0, t - 0.4) * Math.hypot(P.x - mx, tY - my, P.z - mz) / L }; }          // (a building: police.js wallBetween, finer than the bullets' own test)
     if (blk) {
       const L = Math.hypot(P.x - mx, tY - my, P.z - mz) || 1, bt = 0.4 + blk.t, bx = mx + (P.x - mx) / L * bt, by = my + (tY - my) / L * bt, bz = mz + (P.z - mz) / L * bt;
       fx.tracer(mx, my, mz, bx, by, bz, 0.035, 0.06); fx.flash(mx, my, mz, 0.16, 0.05, 3.5); W.recoil = Math.min(1.2, W.recoil + 0.45);
@@ -182,7 +186,7 @@ class Officer {
     }
     // Does it hit? Worse the further you are, the faster you run and the lower you crouch, and a little worse for the first moments.
     let p = 0.5 - d / 85 - (P.crouching ? 0.12 : 0) - Math.min(0.2, (P.speed || 0) * 0.04) + (this.kind === KINDS.smg ? 0.05 : 0);
-    p = clamp(p, 0.06, 0.62) * (this.t < 1.8 ? 0.5 : 1);
+    p = clamp(p, 0.06, 0.62) * (this.t < 1.8 ? 0.5 : 1) * (env.police.careful ? 0.3 : 1);          // (shooting past a hostage: careful, and mostly missing)
     const hit = Math.random() < p;
     let ex = P.x, ey = tY, ez = P.z;
     if (!hit) { const k = 0.7 + Math.random() * 1.1, a = Math.random() * 6.283; ex += Math.cos(a) * k; ez += Math.sin(a) * k; ey += (Math.random() - 0.5) * 1.1; const ext = 1 + 6 / Math.max(d, 4); ex = mx + (ex - mx) * ext; ey = my + (ey - my) * ext; ez = mz + (ez - mz) * ext; }
@@ -216,7 +220,7 @@ export class Officers {
     if (c.sees && dist < 34) { c.held = true; return true; }
     return false;
   }
-  clear() { for (const o of this.list) this.dispose(o); this.list.length = 0; for (const c of this.env.police.cops) { c.held = false; c.officers = 0; c.deployed = false; c.spent = false; } this.sinceHit = 99; this.first = true; this.backupT = 0; }
+  clear() { this.holdTold = false; for (const o of this.list) this.dispose(o); this.list.length = 0; for (const c of this.env.police.cops) { c.held = false; c.officers = 0; c.deployed = false; c.spent = false; } this.sinceHit = 99; this.first = true; this.backupT = 0; }
   dispose(o) { o.walker.show(false); o.gun.visible = false; this.env.scene.remove(o.gun); this.env.scene.remove(o.walker.mesh); this.env.scene.remove(o.walker.blob); }
   get living() { let n = 0; for (const o of this.list) if (!o.dead && !o.retreat) n++; return n; }
   // How many officers are close enough to grab you.

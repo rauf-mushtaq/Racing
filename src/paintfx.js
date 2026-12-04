@@ -62,3 +62,27 @@ export function backlight(m, k = 0.4, tint = [1.0, 0.62, 0.45]) {
   m.customProgramCacheKey = () => key + '|back' + k;
   return m;
 }
+
+// Skin: light goes a little way into skin and comes out redder, so the edge between lit and shadowed is soft and warm, not a hard grey line, and the
+// thin parts (ears, nose, fingers) glow when the sun is behind. Only where the texture looks like skin (redder than it is green, greener than blue;
+// not cloth of other colours on the same material). After the sun's light (its shadow included), so nothing in shadow lights up. k: how much.
+export function skin(m, k = 1) {
+  if (m.userData.skin) return m; m.userData.skin = true;
+  const prev = m.onBeforeCompile, key = keyOf(m);
+  m.onBeforeCompile = (sh, r) => {
+    if (prev) prev.call(m, sh, r);
+    sh.uniforms.uSkin = m.userData.skinU = m.userData.skinU || { value: k };
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform float uSkin;')
+      .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
+        #if ( NUM_DIR_LIGHTS > 0 ) && defined( RE_Direct )
+        { vec3 a = diffuseColor.rgb; float mx = max(a.r, max(a.g, a.b)), mn = min(a.r, min(a.g, a.b));
+          float mask = smoothstep(0.015, 0.07, a.r - a.g) * smoothstep(-0.01, 0.03, a.g - a.b) * smoothstep(0.05, 0.12, mx) * (1.0 - smoothstep(0.75, 0.95, (mx - mn) / max(mx, 1e-3)));
+          float nl = dot(normal, directLight.direction), lam = max(nl, 0.0), wrap = clamp((nl + 0.45) / 1.45, 0.0, 1.0);
+          vec3 sc = vec3(1.0, 0.5, 0.36) * max(wrap * wrap - lam, 0.0) * 0.65 + vec3(0.05, -0.012, -0.02) * lam;
+          reflectedLight.directDiffuse += directLight.color * a * sc * (mask * uSkin);
+          reflectedLight.indirectDiffuse *= mix(vec3(1.0), vec3(1.05, 0.97, 0.95), mask * uSkin); }
+        #endif`);
+  };
+  m.customProgramCacheKey = () => key + '|skin' + k;
+  return m;
+}

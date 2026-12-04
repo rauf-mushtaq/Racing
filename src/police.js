@@ -16,7 +16,7 @@ import { carMaterials } from './cardetail.js';
 import { applyImpulse, carCircles } from './collide.js';
 import { Particles } from './particles.js';
 import { NET, laneSpot, roadSdf } from './roadnet.js';
-import { netPushOut, netRaycast, netIsland, netNavTarget, netSpawnSpot, netRoadblock, navTick, netRoadLine } from './netnav.js';
+import { netSolid, netPushOut, netRaycast, netIsland, netNavTarget, netSpawnSpot, netRoadblock, navTick, netRoadLine } from './netnav.js';
 import { clamp, wrapAngle } from './util.js';
 
 const SET = SIDEWALK + 1.2;           // buildings start a little inside the pavement
@@ -24,7 +24,7 @@ const CAP = 32;                      // how many police vehicles can be out at o
 const inCity = (x, z, m = 60) => Math.abs(x) < EDGE + m && Math.abs(z) < EDGE + m;
 
 // --- The solid parts of the city, from the road grid alone (so cops can see and steer without the streamed colliders) ---------
-function blockRectAt(x, z, r) {
+export function blockRectAt(x, z, r) {
   if (Math.abs(x) > EDGE || Math.abs(z) > EDGE) return null;
   if (wideSdf(x, z) < r + 1) return null;                          // (a road across the grid, and its pavements, runs through the block)
   const bi = clamp(Math.floor(x / SP), -N, N - 1), bj = clamp(Math.floor(z / SP), -N, N - 1);
@@ -49,6 +49,16 @@ export function raycastStatic(ax, az, dx, dz, maxD) {
   if (blockRectAt(ax, az, 0)) return 0;
   for (let t = 3; t < maxD; t += 3) if (blockRectAt(ax + dx * t, az + dz * t, 0)) return t - 1.5;
   return maxD;
+}
+
+// A building anywhere on the straight line between two points (sampled every metre, right up to both ends): what the police cannot see or shoot through.
+// (The old test let a wall within 3 m of you, or anything at all within 6 m, count as not there: officers saw, and shot, through walls.)
+export function wallBetween(ax, az, bx, bz) {
+  const dx = bx - ax, dz = bz - az, d = Math.hypot(dx, dz); if (d < 1.2) return false;
+  const ux = dx / d, uz = dz / d, net = NET.on;
+  if (net && !inCity(ax, az, 40) && !inCity(bx, bz, 40)) return false;
+  for (let t = 0.6; t < d - 0.6; t += 1) { const x = ax + ux * t, z = az + uz * t; if (net ? netSolid(x, z) : blockRectAt(x, z, 0)) return true; }
+  return false;
 }
 
 const MISSILE_RELOAD = 7, BOMB_RELOAD = 11;
@@ -119,14 +129,16 @@ export class PoliceChase {
   // The weak guns on the cars: short bursts from the roof at a car or a person in sight and within about 45 metres. They are poor shots (worse
   // the further away and the faster you go), do little harm each (armour helps), and only a few cars shoot at once; the cars still ram you.
   carFire(c, dt, p) {
-    if (c.wreck || c.air || c.slip > 0 || c.held || !c.sees) return;
+    if (c.wreck || c.air || c.slip > 0 || c.held || !c.sees || this.holdFire || this.careful) return;          // (a hostage in front of you: the cars do not shoot: main.js hostageStep)
     const dx = p.x - c.x, dz = p.z - c.z, dist = Math.hypot(dx, dz); if (dist < 5 || dist > 45) return;
     c.gunT = (c.gunT ?? 1 + this.rnd() * 2) - dt; if (c.gunT > 0) return;
     if (!(c.burst > 0)) { if (this._firers >= 2 + this.stars) { c.gunT = 0.4; return; } c.burst = c.kind ? 5 : 3; this._firers++; }
     const f = [Math.sin(c.h), Math.cos(c.h)], mx = c.x + f[0] * c.len * 0.15, mz = c.z + f[1] * c.len * 0.15, my = c.y + (c.kind ? 2.0 : 1.5);
     let tx = p.x, tz = p.z, ty = p.onFoot ? p.y + 1.2 : (p.bodyY ?? 0.6) + 0.3;
-    const hit = this.rnd() < clamp(0.3 - dist / 160 - Math.min(0.12, (p.speed || 0) * 0.006), 0.04, 0.3);
+    let hit = this.rnd() < clamp(0.3 - dist / 160 - Math.min(0.12, (p.speed || 0) * 0.006), 0.04, 0.3);
     if (!hit) { const k = 1.2 + this.rnd() * 2.6; tx += (this.rnd() - 0.5) * 2 * k; tz += (this.rnd() - 0.5) * 2 * k; ty += (this.rnd() - 0.5) * 1.2; }
+    // A building in the way: the bullet stops at its wall and does no harm.
+    if (wallBetween(mx, mz, tx, tz)) { hit = false; const L = Math.hypot(tx - mx, tz - mz) || 1; let t = 0.6; while (t < L && !wallBetween(mx, mz, mx + (tx - mx) * t / L, mz + (tz - mz) * t / L)) t += 1; t = Math.min(L, t + 0.3); tx = mx + (tx - mx) * t / L; ty = my + (ty - my) * t / L; tz = mz + (tz - mz) * t / L; }
     this.fx.tracer(mx, my, mz, tx, ty, tz, 0.025, 0.05); this.fx.flash(mx, my, mz, 0.12, 0.04, 3);
     this.onCopGun && this.onCopGun(0.8, mx, my, mz);
     if (hit) {
@@ -195,8 +207,8 @@ export class PoliceChase {
   }
   canSee(ax, az, bx, bz, maxDist) {
     if (this.hideout) return false;                                           // (the player is inside a building: see interior.js)
-    const dx = bx - ax, dz = bz - az, d = Math.hypot(dx, dz); if (d > maxDist) return false; if (d < 6) return true;
-    if (raycastStatic(ax, az, dx, dz, d) < d - 3) return false;
+    const dx = bx - ax, dz = bz - az, d = Math.hypot(dx, dz); if (d > maxDist) return false;
+    if (wallBetween(ax, az, bx, bz)) return false;
     if (d > 60) {
       const ya = groundAt(ax, az).y + 1.4, yb = groundAt(bx, bz).y + 1.4;
       for (let t = 20; t < d - 10; t += 20) { const px = ax + dx * t / d, pz = az + dz * t / d; if (heightAt(px, pz) > ya + (yb - ya) * t / d + 0.5) return false; }

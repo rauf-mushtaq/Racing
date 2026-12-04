@@ -1,0 +1,35 @@
+// Sounds made by code rather than recordings: a police siren (wail and yelp, from a car, heard in 3D) and gunshots.
+#pragma once
+
+#include "CoreMinimal.h"
+#include "Components/SynthComponent.h"
+#include <atomic>
+#include "SunsetCitySynth.generated.h"
+
+UCLASS()
+class SUNSETCITYGAME_API USunsetCitySynth : public USynthComponent
+{
+	GENERATED_BODY()
+
+public:
+	USunsetCitySynth(const FObjectInitializer& ObjectInitializer);
+
+	// Before RegisterComponent: a siren (or only gunshots), heard from where it is (or the same everywhere, for the player's own gun).
+	void Setup(bool bIsSiren, bool b3D, float HeardUpTo);
+	void SetSiren(bool bOn) { SirenOn.store(bOn); }
+	void Bang(float Loudness = 1.f) { PendingBang.store(Loudness); }
+
+protected:
+	virtual bool Init(int32& SampleRate) override;
+	virtual int32 OnGenerateAudio(float* OutAudio, int32 NumSamples) override;
+
+private:
+	bool bSiren = false;
+	std::atomic<bool> SirenOn{ false };
+	std::atomic<float> PendingBang{ 0.f };
+	// (only touched on the audio thread)
+	float Rate = 48000.f, T = 0.f, Phase = 0.f, Level = 0.f;
+	float Crack = 0.f, Tail = 0.f, Thump = 0.f, ThumpPhase = 0.f, Lp1 = 0.f, Lp2 = 0.f;
+	float CrackK = 0.f, TailK = 0.f, ThumpK = 0.f;
+	uint32 Seed = 0x9E3779B9u;
+};

@@ -24,6 +24,7 @@ import { Walker } from './walker.js';
 import { makeGun, placeGun, WEAPONS } from './weapons.js';
 import { STAGE_Y } from './interior.js';
 import { clamp, damp, lerp, wrapAngle } from './util.js';
+import { Nav } from './heistnav.js';
 
 const NOINP = { mx: 0, my: 0, sprint: false, jump: false, crouch: false };
 const OUTFITS = {
@@ -39,20 +40,24 @@ export function kgOf(it) {
   return it.value / 9000;                                                                                       // (a till, a drawer, a safe: notes)
 }
 const divisible = it => it.type !== 'art' || /GOLD/.test(it.label || '');
-const _v = new THREE.Vector3();
+const _v = new THREE.Vector3(), _st = { x: 0, z: 0, d: 0 }, _mv = { x: 0, z: 0 }, _gl = { x: 0, z: 0 };
+const LOOKERS = new Set(['idle', 'patrol', 'serve', 'hands', 'cower']);
+const HOLD_AT = 0.36, _hp = { x: 0, z: 0 };                                                                                            // (how far in front of you a hostage is held, m)
 const guns = {};
 const gunClone = () => (guns.pistol || (guns.pistol = makeGun('pistol'))).clone(true);
 
 class Actor {
   constructor(H, spot, i) {
     this.H = H; this.spot = spot; this.role = spot.role; this.armed = !!spot.armed; this.i = i;
-    const keys = OUTFITS[this.role] || OUTFITS.customer, key = keys[(H.seed + i) % keys.length];
+    const keys = OUTFITS[this.role] || OUTFITS.customer, key = this.key = keys[(H.seed + i) % keys.length];
     const w = this.walker = new Walker(H.env.scene, key, { lite: true }); w.interior = H.env.interior;
     w.place(spot.x, spot.z, spot.face); w.y = STAGE_Y; w.show(true);
     this.alive = true; this.state = spot.patrol ? 'patrol' : 'idle'; this.t = Math.random() * 5; this.hp = this.armed ? 70 : 34; this.pressT = null; this.hands = 0; this.remove = false;
     this.path = spot.patrol ? spot.patrol.map(p => [H.room.ox + p[0], H.room.oz + p[1]]) : null; this.pi = 0; this.seen = 0; this.fireT = 0.8; this.crouching = false; this.mag = 12; this.rel = 0;
     this.fleeT = 0; this.coverT = 0; this.strafe = Math.random() < 0.5 ? 1 : -1; this.strafeT = 1;
-    this.nerve = 0; this.cop = this.role === 'cop'; if (this.cop) { this.hp = 90; this.state = 'fight'; }       // (nerve: how near a hostage on the floor is to making a run for it)
+    this.nerve = 0; this.cop = this.role === 'cop'; if (this.cop) { this.hp = 90; this.state = 'search'; }       // (nerve: how near a hostage on the floor is to making a run for it)
+    // (the police: where they are going to look (goal), how sure they are they have seen you (notice), where they last saw you (lx, lz), the sweep of the gun)
+    this.goal = null; this.hurry = false; this.lookT = 0; this.notice = 0; this.lx = null; this.lz = null; this.lostT = 0; this.sweepT = Math.random() * 6; this.radioIn = -1; this.radioT = 0; this.found = null;
     if (this.armed) {
       this.gun = gunClone(); this.gun.visible = false; H.env.scene.add(this.gun); this.gun.traverse(o => o.layers.set(1));
       const W = this.W = { draw: 0, aimK: 0, twist: 0, pitch: 0, recoil: 0, reload: 0, radio: 0, kind: 'pistol', cfg: WEAPONS.pistol.cfg, out: { palm: new THREE.Vector3(), q: new THREE.Quaternion(), palmL: new THREE.Vector3() } };
@@ -70,14 +75,20 @@ class Actor {
   // A blow or a bullet. Staff and customers go down quickly; guards take more.
   hit(dmg, info = {}) {
     if (!this.alive) return;
+    if (this.cop && this.state === 'search') dmg *= 4;                                                         // (an officer who has not seen you coming: a head shot or a knife is the end of him)
     this.hp -= dmg * (info.head ? 2 : 1); this.H.violence(this);
     const w = this.walker, dir = info.dir || { x: 0, z: 1 };
-    if (this.hp <= 0) { this.alive = false; this.state = 'down'; this.hands = 0; w.hands = 0; w.crouching = false; w.knockDown(dir.x * 3.5, dir.z * 3.5); w.downT = 1e9; if (this.gun) this.gun.visible = false; this.H.toast(this.role === 'guard' ? 'GUARD DOWN' : 'DOWN', 0.9); return; }
+    if (this.hp <= 0) {
+      const wasHeld = this.state === 'held'; this.alive = false; this.state = 'down'; this.hands = 0; w.hands = 0; w.captive = 0; w.crouching = false; w.knockDown(dir.x * 3.5, dir.z * 3.5); w.downT = 1e9; if (this.gun) this.gun.visible = false;
+      if (wasHeld) this.H.lostHostage(); if (this.cop) { this.H.copDown(this); return; }
+      this.H.toast(this.role === 'guard' ? 'GUARD DOWN' : 'DOWN', 0.9); return;
+    }
     if (info.knock > 0.8) w.knockDown(dir.x * 3, dir.z * 3);
+    if (this.cop) { const P = this.H.env.walker; this.lx = P.x; this.lz = P.z; this.lostT = 0; if (this.state !== 'fight') { this.state = 'fight'; this.H.contact(this, true); } return; }      // (shot at: he knows where from)
     this.react(true);
   }
   react(hurt = false) {
-    if (this.state === 'down' || this.state === 'fight' || this.state === 'flee') return;
+    if (this.state === 'down' || this.state === 'fight' || this.state === 'flee' || this.state === 'held' || this.cop) return;
     const r = this.role;
     if (r === 'customer') { this.nerve = 0; if (this.H.shoutT <= 0 && Math.random() < 0.45) this.run(); else this.state = 'cower'; }      // (shouted at first, they go down)
     else if (r === 'guard' || this.armed) { this.state = 'fight'; this.H.alarmNow(r === 'guard' ? 'GUARD' : 'ARMED CLERK', 0); }
@@ -89,8 +100,11 @@ class Actor {
   update(dt, ctx) {
     const w = this.walker, P = ctx.P, H = this.H; this.t += dt;
     if (!this.alive) { w.downT = 1e9; w.update(dt, NOINP, 0, null); if (this.W) this.W.draw = Math.max(0, this.W.draw - dt * 4); return; }
+    if (this.state === 'held') { w.gazeAt = null; this.led(dt, ctx); return; }
     const dx = P.x - w.x, dz = P.z - w.z, d = Math.hypot(dx, dz) || 1, yaw = Math.atan2(dx, dz);
     const sees = this.sees(P, d, dx, dz), calm = this.state === 'idle' || this.state === 'patrol';
+    // Someone standing about, or with their hands up, or on the floor, watches you (the head turns to you: walker.gazeAt).
+    w.gazeAt = d < 12 && LOOKERS.has(this.state) && (sees || d < 4) ? P : null;
     // What it takes to set one off: seeing you with a weapon out, hearing shots, seeing violence, or (a guard on patrol) catching you in the wrong place for long enough.
     if (calm) {
       if ((ctx.drawn && sees) || ctx.heard > 0 && d < 28 || (ctx.violence > 0 && sees)) this.react();
@@ -131,6 +145,7 @@ class Actor {
         if (ed < 1.3) { this.remove = true; w.show(false); H.escaped(this); } break;
       }
       case 'fight': this.fight(dt, ctx, d, dx, dz, yaw, sees); return;
+      case 'search': this.search(dt, ctx, d, dx, dz); return;
     }
     // Idle staff who have been threatened and not been watched creep towards the button.
     if (this.state === 'idle' && this.pressT != null && !H.alarm) { this.pressT -= dt; if (this.pressT <= 0) { this.pressT = null; H.alarmNow('A SILENT ALARM', H.type.delay); } }
@@ -140,33 +155,112 @@ class Actor {
     w.update(dt, { mx: -mx, my: mz, sprint, jump: false, crouch }, 0, null);
     if (this.W) this.W.draw = damp(this.W.draw, 0, 8, dt), this.gun.visible = this.W.draw > 0.35;
   }
-  // A guard in a fight: face the player, keep 6 to 10 metres away, sidestep, and fire a few shots at a time.
+  // Walking somewhere in the room the way the walking map says (round the counters, through the gate), at a pace (0.5 a walk, 0.9 a run).
+  walkTo(tx, tz, pace, out) {
+    const w = this.walker, N = this.H.nav; out.x = 0; out.z = 0;
+    if (Math.hypot(tx - w.x, tz - w.z) < 0.4) return 0;
+    // (stuck on a corner, trying to cut across: for a moment, square by square instead)
+    this.stuckT = w.speed < 0.3 ? (this.stuckT || 0) + 1 / 60 : Math.max(0, (this.stuckT || 0) - 1 / 30); if (this.stuckT > 0.7) this.carefulT = 1.5; this.carefulT = Math.max(0, (this.carefulT || 0) - 1 / 60);
+    if (N && N.steer(w.x, w.z, tx, tz, _st, this.carefulT > 0)) { out.x = _st.x * pace; out.z = _st.z * pace; return _st.d; }
+    const d = Math.hypot(tx - w.x, tz - w.z) || 1; out.x = (tx - w.x) / d * pace; out.z = (tz - w.z) / d * pace; return d;
+  }
+  // A guard or a police officer in a fight: he has seen you. Keep 6 to 10 metres away, sidestep, fire a few shots at a time; out of sight, go to where
+  // you were last seen, and if you are not there, search from there. With a hostage in front of you, hold fire (unless you have been shooting at them),
+  // and keep back.
   fight(dt, ctx, d, dx, dz, yaw, sees) {
     const w = this.walker, P = ctx.P, W = this.W, H = this.H; let mx = 0, mz = 0;
     if (!W) { this.state = 'hands'; return; }
+    if (sees) { this.lx = P.x; this.lz = P.z; this.lostT = 0; if (this.cop) H.sighted(this); } else this.lostT += dt;
+    if (this.lx == null) { this.lx = P.x; this.lz = P.z; }
     this.strafeT -= dt; if (this.strafeT <= 0) { this.strafe = -this.strafe; this.strafeT = 0.8 + Math.random() * 1.8; }
-    const los = sees || d < 9; this.coverT = los ? 0 : this.coverT + dt;
-    if (!los && this.coverT > 0.3) { mx = dx / d * 0.9; mz = dz / d * 0.9; }                                  // lost you: go to where you are
-    else if (d > 9.5) { mx = dx / d * 0.8; mz = dz / d * 0.8; } else if (d < 5) { mx = -dx / d * 0.7; mz = -dz / d * 0.7; } else { mx = -dz / d * 0.4 * this.strafe; mz = dx / d * 0.4 * this.strafe; }
-    const aim = los && d < 26;
-    W.draw = damp(W.draw, 1, 8, dt); W.aimK = damp(W.aimK, aim ? 1 : 0.3, 7, dt); W.recoil = Math.max(0, W.recoil - dt * 7);
-    const chestY = w.y + 1.35, tY = P.y + 1.25 - P.crouch * 0.45; W.pitch = clamp(Math.atan2(tY - chestY, Math.max(d, 2)), -0.8, 0.8); W.twist = wrapAngle(yaw - w.h);
-    w.faceYaw = W.draw > 0.5 ? yaw : null; w.hands = damp(w.hands, 0, 8, dt); this.gun.visible = W.draw > 0.35;
+    const shield = H.holding && sees, holdFire = shield && H.provokedT <= 0;
+    if (this.radioT > 0) { this.radioT -= dt; W.radio = damp(W.radio, 1, 9, dt); } else W.radio = damp(W.radio, 0, 9, dt);
+    const calling = this.radioT > 0;
+    if (calling) { /* standing still to talk, and not firing */ }
+    else if (!sees && d > 3) {
+      // Out of sight: to where you were last seen; nothing there for a few seconds, and he searches round about.
+      const ld = this.walkTo(this.lx, this.lz, 0.8, _mv); mx = _mv.x; mz = _mv.z;
+      if (ld < 1.2 && this.lostT > 2.5 && this.cop) { this.state = 'search'; this.goal = { x: this.lx, z: this.lz }; this.lookT = 2.5 + Math.random() * 2; this.hurry = true; this.notice = 0; }
+      else if (ld < 1.2 && this.lostT > 4) { this.lx = P.x; this.lz = P.z; }                    // (a guard knows his own building)
+    }
+    else if (shield) { if (d < 7) { mx = -dx / d * 0.6; mz = -dz / d * 0.6; } else if (d > 13) { this.walkTo(P.x, P.z, 0.5, _mv); mx = _mv.x; mz = _mv.z; } }     // (back off, and wait)
+    else if (d > 9.5) { this.walkTo(P.x, P.z, 0.8, _mv); mx = _mv.x; mz = _mv.z; } else if (d < 5) { mx = -dx / d * 0.7; mz = -dz / d * 0.7; } else { mx = -dz / d * 0.4 * this.strafe; mz = dx / d * 0.4 * this.strafe; }
+    const aim = sees && d < 26 && !calling;
+    W.draw = damp(W.draw, 1, 8, dt); W.aimK = damp(W.aimK, aim ? 1 : 0.75, 7, dt); W.recoil = Math.max(0, W.recoil - dt * 7);
+    const chestY = w.y + 1.35, tY = P.y + 1.25 - P.crouch * 0.45; W.pitch = clamp(Math.atan2(tY - chestY, Math.max(d, 2)), -0.8, 0.8);
+    if (!sees && !calling) { this.sweepT += dt; W.twist = Math.sin(this.sweepT * 1.6) * 0.55; W.pitch = -0.06; w.faceYaw = null; }        // (gun up, looking left and right as he goes)
+    else { W.twist = wrapAngle(yaw - w.h); w.faceYaw = W.draw > 0.5 ? yaw : null; }
+    w.hands = damp(w.hands, 0, 8, dt); this.gun.visible = W.draw > 0.35;
     w.update(dt, { mx: -mx, my: mz, sprint: false, jump: false, crouch: false }, 0, null);
     this.fireT -= dt;
     if (this.rel > 0) { this.rel -= dt; W.reload = clamp(1 - this.rel / 1.5, 0, 1); if (this.rel <= 0) { this.mag = 12; W.reload = 0; } return; }
+    if (holdFire) { if (!H.holdToldT) { H.holdToldT = 1; H.toast('THE POLICE HOLD THEIR FIRE: YOU HAVE A HOSTAGE', 2.2); } this.fireT = Math.max(this.fireT, 0.4); return; }
     if (aim && W.aimK > 0.85 && W.draw > 0.85 && this.fireT <= 0) {
-      this.fireT = 0.5 + Math.random() * 0.45; this.mag--; if (this.mag <= 0) { this.rel = 1.5; ctx.audio.reloadSound && ctx.audio.reloadSound(1.5, 'pistol'); return; }
-      this.shoot(ctx, P, d, tY);
+      this.fireT = (0.5 + Math.random() * 0.45) * (shield ? 1.8 : 1); this.mag--; if (this.mag <= 0) { this.rel = 1.5; ctx.audio.reloadSound && ctx.audio.reloadSound(1.5, 'pistol'); return; }
+      this.shoot(ctx, P, d, tY, shield ? 0.3 : 1);
     }
   }
-  shoot(ctx, P, d, tY) {
+  // A police officer looking for you: gun up at the shoulder, sweeping left and right, walking (to where you were seen or heard, or where a colleague
+  // went quiet; with nothing to go on, round the room), stopping now and then to look round. He notices you when you are in front of the gun for a
+  // moment (sooner close up, later crouched); then he radios it in, and the others come.
+  search(dt, ctx, d, dx, dz) {
+    const w = this.walker, P = ctx.P, W = this.W, H = this.H; let mx = 0, mz = 0;
+    if (this.radioIn >= 0) { this.radioIn -= dt; if (this.radioIn < 0) { this.state = 'fight'; this.lx = H.intel ? H.intel.x : P.x; this.lz = H.intel ? H.intel.z : P.z; this.lostT = 0; return; } }      // (told over the radio where you are)
+    // A colleague lying on the floor, in view: go to him.
+    if (!this.found) for (const b of H.bodies) { if (b.found || Math.hypot(b.x - w.x, b.z - w.z) > 20) continue; if (this.looksAt(b.x, b.y + 0.3, b.z, 1.3)) { this.found = b; this.goal = { x: b.x, z: b.z }; this.hurry = true; this.lookT = 0; break; } }
+    if (!this.goal) {
+      const I = H.intel;
+      if (I && !I.checked && I.age < 40) { I.checked = true; const a = Math.random() * 6.283, r = Math.random() * 2.5; this.goal = { x: I.x + Math.cos(a) * r, z: I.z + Math.sin(a) * r }; }
+      else if (H.nav && H.nav.somewhere(w.x, w.z, 7, Math.random, _gl)) this.goal = { x: _gl.x, z: _gl.z };
+      else this.goal = { x: w.x, z: w.z };
+    }
+    const gd = Math.hypot(this.goal.x - w.x, this.goal.z - w.z);
+    this.glimpseT = Math.max(0, (this.glimpseT || 0) - dt); const glimpse = this.glimpseT > 0;
+    if (glimpse) { /* something caught his eye: he stops, and the gun goes to it */ }
+    else if (this.lookT > 0) { this.lookT -= dt; w.h += dt * 0.5 * this.strafe; if (this.lookT <= 0) { this.goal = null; this.hurry = false; } }
+    else if (gd < 1.1) {
+      this.lookT = 1.8 + Math.random() * 2.2;
+      if (this.found && !this.found.found) { H.bodyFound(this.found, this); }
+      this.found = null;
+    }
+    else { this.walkTo(this.goal.x, this.goal.z, this.hurry ? 0.5 : 0.42, _mv); mx = _mv.x; mz = _mv.z; }        // (a walk: about 1.5 m/s, 2 when they are in a hurry)
+    // The gun: up at the shoulder, pointing where he looks, swept from side to side (wider when he stops to look).
+    this.sweepT += dt; const wide = this.lookT > 0; let sweep = Math.sin(this.sweepT * (wide ? 0.9 : 1.35) + this.i) * (wide ? 0.95 : 0.62);
+    if (glimpse) { const to = wrapAngle(Math.atan2(this.gx - w.x, this.gz - w.z) - w.h); if (Math.abs(to) > 0.9) w.h += clamp(to, -1, 1) * dt * 4; sweep = damp(W.twist, clamp(to, -0.9, 0.9), 8, dt); this.sweepT -= dt; }
+    W.draw = damp(W.draw, 1, 6, dt); W.aimK = damp(W.aimK, 0.85, 5, dt); W.recoil = Math.max(0, W.recoil - dt * 7); W.radio = damp(W.radio, 0, 9, dt);
+    W.twist = sweep; W.pitch = damp(W.pitch, -0.08, 4, dt); w.faceYaw = null; w.look = 0; w.hands = 0; this.gun.visible = W.draw > 0.35;
+    // Noticing you.
+    const looks = this.looksAt(P.x, P.y + 1.3 - P.crouch * 0.45, P.z, 0.95, w.h + sweep * W.aimK) || d < 1.4;
+    if (looks && d < 30) {
+      this.notice += dt * (d < 4 ? 4.5 : d < 10 ? 2.2 : 1.1) * (P.crouching ? 0.6 : 1) * (H.holding ? 1.6 : 1);
+      if (this.notice > 0.2) { this.glimpseT = 1.4; this.gx = P.x; this.gz = P.z; }                            // (a glimpse: he stops and turns his gun to it)
+      if (this.notice >= 1) { this.state = 'fight'; this.lx = P.x; this.lz = P.z; this.lostT = 0; this.notice = 0; H.contact(this); return; }
+    } else this.notice = Math.max(0, this.notice - dt * (glimpse ? 0.25 : 0.6));
+    H.suspect = Math.max(H.suspect, this.notice);
+    if (glimpse) { mx = 0; mz = 0; }
+    w.update(dt, { mx: -mx, my: mz, sprint: false, jump: false, crouch: false }, 0, null);
+  }
+  // Is a point in front of him (within `cone` radians of the way he faces, or of `dir`) and in clear view?
+  looksAt(x, y, z, cone, dir = null) {
+    const w = this.walker, dx = x - w.x, dz = z - w.z, d = Math.hypot(dx, dz) || 0.01;
+    if (Math.abs(wrapAngle(Math.atan2(dx, dz) - (dir ?? w.h))) > cone && d > 1.2) return false;
+    const ey = w.y + 1.55, r = this.H.env.interior.trace(w.x, ey, w.z, dx / d, (y - ey) / d, dz / d, d);
+    return r.t >= d - 0.35;
+  }
+  // Held in front of you as a hostage: put where you have them (pulled there over the grab), hands up, walking as you walk.
+  led(dt, ctx) {
+    const w = this.walker, P = ctx.P, Hd = this.H.hold; if (!Hd || Hd.a !== this) { this.state = 'cower'; w.captive = 0; return; }
+    const k = Hd.k, e = k * k * (3 - 2 * k), fx = Math.sin(P.h), fz = Math.cos(P.h), tx = P.x + fx * HOLD_AT, tz = P.z + fz * HOLD_AT;
+    w.hands = damp(w.hands, 0, 8, dt); w.captive = damp(w.captive, 1, 6, dt); w.faceYaw = null;
+    w.follow(lerp(Hd.x0, tx, e), lerp(Hd.z0, tz, e), Hd.h0 + wrapAngle(P.h - Hd.h0) * e, dt);
+  }
+  shoot(ctx, P, d, tY, care = 1) {
     const g = this.gun, W = this.W, H = this.H, fx = ctx.fx;
     g.updateMatrixWorld(true); _v.copy(g.userData.muzzle).applyMatrix4(g.matrixWorld); const mx = _v.x, my = _v.y, mz = _v.z;
-    let p = 0.58 - d / 40 - (P.crouching ? 0.12 : 0) - Math.min(0.2, (P.speed || 0) * 0.04); p = clamp(p, 0.08, 0.6) * (this.t < 1.5 ? 0.5 : 1) * H.type.aim;
+    let p = 0.58 - d / 40 - (P.crouching ? 0.12 : 0) - Math.min(0.2, (P.speed || 0) * 0.04); p = clamp(p, 0.08, 0.6) * (this.t < 1.5 ? 0.5 : 1) * H.type.aim * care;          // (care: with a hostage in front of you, they aim to miss them)
     const hit = Math.random() < p; let ex = P.x, ey = tY, ez = P.z;
     if (!hit) { const k = 0.6 + Math.random() * 1.0, a = Math.random() * 6.283; ex += Math.cos(a) * k; ez += Math.sin(a) * k; ey += (Math.random() - 0.5) * 1.0; }
-    const L = Math.hypot(ex - mx, ey - my, ez - mz) || 1, tr = H.env.interior.trace(mx, my, mz, (ex - mx) / L, (ey - my) / L, (ez - mz) / L, L + 4), bt = hit ? L : Math.min(L + 4, tr.t);
+    const L = Math.hypot(ex - mx, ey - my, ez - mz) || 1, tr = H.env.interior.trace(mx, my, mz, (ex - mx) / L, (ey - my) / L, (ez - mz) / L, L + 4), bt = Math.min(hit ? L : L + 4, tr.t);          // (a wall, a counter or a shut door in the way stops it: no harm through it)
     const bx = mx + (ex - mx) / L * bt, by = my + (ey - my) / L * bt, bz = mz + (ez - mz) / L * bt;
     fx.tracer(mx, my, mz, bx, by, bz, 0.035, 0.07); fx.flash(mx, my, mz, 0.16, 0.05, 3.5); W.recoil = Math.min(1.2, W.recoil + 0.45);
     for (let i = 0; i < 2; i++) fx.spark(bx, by, bz, (Math.random() - 0.5) * 6, Math.random() * 4, (Math.random() - 0.5) * 6, 0.3);
@@ -190,21 +284,24 @@ export class Heist {
     this.active = true; this.loot = 0; this.task = null; this.alarm = false; this.alarmT = 0; this.dispatched = false; this.dispatchT = -1; this.suspect = 0; this.disabledT = 0; this.keycard = false; this.violenceT = 0; this.heardT = 0; this.doneItems = 0; this.value = 0;
     this.camSeen = 0; this.pulse = 0; this.lastBeep = 0; this.stats = { taken: 0, kills: 0 };
     this.shoutT = 0; this.shoutCD = 0; this.runners = 0; this.escapedN = 0; this.kg = 0; this.drill = null; this.copT = 0; this.copsIn = 0; this.copWave = 0; this.left = 0;
+    this.hold = null; this.holdK = 0; this.provokedT = 0; this.holdToldT = 0; this.waitTold = false; this.intel = null; this.bodies = []; this.backupN = 0; this.contactT = 0; this.heardTold = 0;
+    this.nav = new Nav(R);
     this.actors = R.spots.map((s, i) => new Actor(this, s, i));
     for (const it of R.items) { it.hit = (dmg, info) => { if (it.type === 'case' && it.state === 'ready') this.smash(it); }; it.alive = false; it.kind = 'case'; if (it.type === 'case') it.alive = true; }
   }
   end() {
     if (this.drill) { this.env.scene.remove(this.drill.obj); this.drill = null; }
+    this.hold = null; this.holdK = 0; if (this.env.walker) { this.env.walker.captor = 0; this.env.walker.hold = false; } this.nav = null;
     for (const a of this.actors) a.dispose(); this.actors.length = 0; this.active = false; this.task = null; this._prompt = ''; this.room = null;
     if (this.env.interior.room) for (const L of this.env.interior.lights) L.color.set(0xfff1d8);
   }
   // Melee targets: the people (and the glass cases): see melee.js.
-  targets() { if (!this.active) return null; const out = []; for (const a of this.actors) if (a.alive && !a.remove) out.push(a); for (const it of this.room.items) if (it.type === 'case' && it.state === 'ready') out.push(it); return out; }
+  targets() { if (!this.active) return null; const out = []; for (const a of this.actors) if (a.alive && !a.remove && a.state !== 'held') out.push(a); for (const it of this.room.items) if (it.type === 'case' && it.state === 'ready') out.push(it); return out; }
   // A ray against the people and the cases: the nearest one in front of it.
   rayActors(ox, oy, oz, dx, dy, dz, maxT) {
     if (!this.active) return null; let best = maxT, ref = null; const hl = Math.hypot(dx, dz);
     for (const a of this.actors) {
-      if (!a.alive || a.remove) continue; const ex = a.x - ox, ez = a.z - oz, s = (ex * dx + ez * dz) / (hl || 1); if (hl < 1e-6 || s < 0) continue; const d2 = ex * ex + ez * ez - s * s, r = 0.42; if (d2 > r * r) continue;
+      if (!a.alive || a.remove || a.state === 'held') continue; const ex = a.x - ox, ez = a.z - oz, s = (ex * dx + ez * dz) / (hl || 1); if (hl < 1e-6 || s < 0) continue; const d2 = ex * ex + ez * ez - s * s, r = 0.42; if (d2 > r * r) continue;          // (your own hostage: your shots go past them)
       const t = (s - Math.sqrt(r * r - d2)) / hl, y = oy + dy * t, top = a.walker.crouch > 0.5 ? 1.25 : 1.85; if (t >= 0 && t < best && y > a.y - 0.1 && y < a.y + top) { best = t; ref = a; }
     }
     for (const it of this.room.items) {
@@ -255,16 +352,84 @@ export class Heist {
     const R = this.room, P = this.env.walker;
     for (let k = 0; k < n; k++) {
       const spot = { role: 'cop', armed: true, x: R.exit.x + (k % 2 ? 0.9 : -0.9), z: R.exit.z + 1.4 + k * 0.6, face: Math.atan2(P.x - R.exit.x, P.z - R.exit.z) };
-      const a = new Actor(this, spot, 100 + this.copsIn); a.state = 'fight'; a.t = 0; this.actors.push(a); this.copsIn++;
+      const a = new Actor(this, spot, 100 + this.copsIn); a.t = 0; this.actors.push(a); this.copsIn++;
+      // They come in looking, not knowing where you are: to where the alarm or the shots were (roughly), unless someone has you in sight already,
+      // in which case the radio has told them.
+      if (this.contactT > 0 && this.intel) { a.state = 'fight'; a.lx = this.intel.x; a.lz = this.intel.z; } else { a.state = 'search'; a.hurry = true; if (this.intel) { const r = 2 + Math.random() * 3, an = Math.random() * 6.283; a.goal = { x: this.intel.x + Math.cos(an) * r, z: this.intel.z + Math.sin(an) * r }; } }
     }
-    this.toast(this.copWave++ ? 'MORE POLICE COMING IN' : 'THE POLICE ARE COMING IN', 1.8); this.env.audio.clang && this.env.audio.clang(4);
+    this.toast(this.copWave++ ? 'MORE POLICE COMING IN' : 'THE POLICE ARE COMING IN: THEY DO NOT KNOW WHERE YOU ARE', 2.2); this.env.audio.clang && this.env.audio.clang(4);
   }
+  // ---- The police looking for you ------------------------------------------------------------------------------------------------------------------
+  // Where they think you are (intel: { x, z, age, checked }): set when the alarm goes (where you were), when a shot is heard (near enough), and
+  // exactly when one of them sees you.
+  tell(x, z, sure = false) { this.intel = { x, z, age: 0, checked: false, sure }; }
+  // One of them has seen you: he radios it (a moment with his hand at his shoulder, not firing), the others come to where you are, and backup is called
+  // (another wave sooner, and more of them in all). hurt: he was shot (no time for a call: the others heard it).
+  contact(a, hurt = false) {
+    const P = this.env.walker; this.tell(P.x, P.z, true); const fresh = this.contactT <= 0; this.contactT = 8;
+    if (!hurt && a.W && fresh) a.radioT = 1.3;
+    for (const c of this.actors) if (c.cop && c.alive && !c.remove && c !== a && c.state === 'search' && c.radioIn < 0) c.radioIn = 0.7 + Math.random() * 0.9;
+    if (fresh) this.callBackup(hurt ? 'POLICE: SHOTS FIRED, BACKUP CALLED' : 'THE POLICE HAVE SEEN YOU: BACKUP CALLED');
+  }
+  sighted(a) { const P = this.env.walker; this.contactT = 8; if (this.intel) { this.intel.x = P.x; this.intel.z = P.z; this.intel.age = 0; } else this.tell(P.x, P.z, true); }
+  callBackup(msg) {
+    this.toast(msg, 2.2); this.backupN++; this.env.audio.beep && (this.env.audio.beep(1700, 0.04, 0.12), setTimeout(() => this.env.audio.beep(1300, 0.05, 0.12), 80));
+    if (this.dispatched) { const at = 12 + this.copWave * 15; this.copT = Math.max(this.copT, at - 4); }          // (the next lot through the door in four seconds)
+  }
+  // An officer is down. Anyone who saw it happen comes to him; if nobody did, nobody knows, until one of them finds him or he does not answer his radio.
+  copDown(a) {
+    this.stats.kills++; const P = this.env.walker, b = { x: a.x, y: a.y, z: a.z, found: false, t: 0, a }; this.bodies.push(b);
+    let seen = false;
+    for (const c of this.actors) {
+      if (!c.cop || !c.alive || c.remove || c === a) continue;
+      if (Math.hypot(c.x - a.x, c.z - a.z) < 24 && c.looksAt(a.x, a.y + 1.0, a.z, 1.4)) { seen = true; if (c.state === 'search') { c.found = b; c.goal = { x: a.x, z: a.z }; c.hurry = true; c.lookT = 0; } }
+      if (c.state === 'search' && c.looksAt(P.x, P.y + 1.3, P.z, 1.4) && Math.hypot(c.x - P.x, c.z - P.z) < 26) c.notice = Math.max(c.notice, 0.75);
+    }
+    this.toast(seen ? 'OFFICER DOWN: THEY SAW IT' : 'OFFICER DOWN: NOBODY SAW IT', 1.6);
+  }
+  // A body found (or a colleague not answering): the alarm on the radio, everyone to where he lies, and backup.
+  bodyFound(b, by) {
+    if (b.found) return; b.found = true; this.tell(b.x, b.z);
+    for (const c of this.actors) if (c.cop && c.alive && !c.remove && c !== by && c.state === 'search') { const r = 1.5 + Math.random() * 3, an = Math.random() * 6.283; c.goal = { x: b.x + Math.cos(an) * r, z: b.z + Math.sin(an) * r }; c.hurry = true; c.lookT = 0; }
+    if (by && by.W) by.radioT = 0;
+    this.callBackup(by ? 'THEY FOUND THE BODY: BACKUP CALLED' : 'AN OFFICER IS NOT ANSWERING: THEY ARE COMING TO LOOK');
+  }
+  // A shot: who hears it depends on the gun (the silenced pistol only close by, anything else the whole building). They do not know where you are
+  // from it, only about where: they come and look.
+  noise(key) {
+    const P = this.env.walker, quiet = key === 'pistol' || key === 'knife', far = quiet ? 9 : 80; let n = 0;
+    for (const c of this.actors) {
+      if (!c.cop || !c.alive || c.remove || c.state !== 'search') continue; const d = Math.hypot(c.x - P.x, c.z - P.z); if (d > far) continue;
+      const err = Math.min(5, d * 0.12), an = Math.random() * 6.283; c.goal = { x: P.x + Math.cos(an) * err, z: P.z + Math.sin(an) * err }; c.hurry = true; c.lookT = 0; n++;
+      if (d < 6) c.notice = Math.max(c.notice, 0.6);
+    }
+    if (n && this.heardTold <= 0) { this.heardTold = 6; this.toast('THE POLICE HEARD THAT: THEY ARE COMING TO LOOK', 1.6); }
+  }
+  // ---- A hostage -----------------------------------------------------------------------------------------------------------------------------------------
+  // With a weapon out, next to someone who is not fighting you: take them, and hold them in front of you. While you have them the police do not shoot
+  // (unless you shoot at them, and then they are careful), keep back, and wait outside: no more of them come in. You go slowly. Let them go with the
+  // use button (they run for it); if they are shot, they are gone.
+  get holding() { return !!(this.hold && this.hold.a.alive); }
+  canHold(a) { return a.alive && !a.remove && !a.armed && !a.cop && a.state !== 'flee' && a.state !== 'down' && a.state !== 'held'; }
+  grab(a) {
+    const P = this.env.walker;
+    if (a.state === 'serve' && this.task && this.task.actor === a) this.task = null;
+    this.hold = { a, k: 0, x0: a.x, z0: a.z, h0: a.walker.h }; a.state = 'held'; a.nerve = 0; a.pressT = null; a.walker.crouching = false;
+    P.hold = true; this.toast('YOU HAVE A HOSTAGE: THE POLICE WILL NOT SHOOT', 2.2); this.env.say && this.env.say('hostage');
+    this.violence(); if (!this.alarm) this.alarmNow('A HOSTAGE TAKEN', this.type.delay);
+  }
+  release() {
+    const H = this.hold; if (!H) return; this.hold = null; const a = H.a; a.walker.captive = 0;
+    if (a.alive) { if (a.role === 'customer' || Math.random() < 0.5) a.run(); else { a.state = 'cower'; a.t = 0; } }
+    this.env.walker.hold = false; this.toast('YOU LET THEM GO', 1.2);
+  }
+  lostHostage() { if (!this.hold) return; this.hold = null; this.env.walker.hold = false; this.toast('YOUR HOSTAGE IS DOWN', 1.6); }
   // ---- Events ------------------------------------------------------------------------------------------------------------------------------------
   violence(who) { this.violenceT = 8; this.heardT = Math.max(this.heardT, 3); }
-  gunshot() { this.heardT = 5; this.violenceT = 8; }
+  gunshot(key) { this.heardT = 5; this.violenceT = 8; if (this.holding) this.provokedT = 4; this.noise(key); }
   alarmNow(reason, delay = 0) {
     if (this.alarm && this.dispatched) return;
-    if (!this.alarm) { this.alarm = true; this.alarmT = 0; this.toast('ALARM: ' + reason, 2.4); }
+    if (!this.alarm) { this.alarm = true; this.alarmT = 0; this.toast('ALARM: ' + reason, 2.4); const P = this.env.walker; if (P) this.tell(P.x, P.z); }
     if (this.dispatchT < 0) this.dispatchT = Math.max(0, delay);
   }
   smash(it) {
@@ -289,6 +454,10 @@ export class Heist {
       if (!a.alive || a.remove || a.state !== 'idle' || !/clerk|owner/.test(a.role)) continue; const d = Math.hypot(a.x - P.x, a.z - P.z);
       if (d < 3.2) { bd = 0; best = { id: 'buy', type: 'buy', x: a.x, z: a.z, r: 3, label: SELLS === 'jewellery' ? 'BUY JEWELLERY' : SELLS === 'guns' ? 'BUY GUNS AND MORE' : 'BUY CLOTHES', shop: SELLS }; }
     }
+    // Someone to take as a hostage (a weapon in hand, right beside them), or the one you have, to let go.
+    if (this.hold) { bd = 0; best = { id: 'release', type: 'release', label: 'LET THE HOSTAGE GO', x: P.x, z: P.z, r: 9 }; return best; }
+    const ars = this.env.arsenal, armed = ars && ars.cur >= 0 && ars.draw > 0.6 && !(ars.key === 'launcher');
+    if (armed) for (const a of this.actors) { if (!this.canHold(a)) continue; const d = Math.hypot(a.x - P.x, a.z - P.z); if (d < 1.7 && d < bd + 0.6) { bd = d; best = { id: 'grab', type: 'grab', label: 'TAKE A HOSTAGE', x: a.x, z: a.z, r: 1.7, actor: a }; } }
     // The manager (when he has his hands up): his key card.
     if (!this.keycard) for (const a of this.actors) if (a.role === 'manager' && a.alive && a.state === 'hands') { const d = Math.hypot(a.x - P.x, a.z - P.z); if (d < 1.9) { bd = d; best = { id: 'keycard', type: 'keycard', label: 'TAKE THE KEY CARD', dur: 1.2, r: 1.9, x: a.x, z: a.z, y: R.oy + 1, state: 'ready', actor: a }; } }
     return best;
@@ -309,6 +478,8 @@ export class Heist {
     if (Math.hypot(R.exit.x - P.x, R.exit.z - P.z) < 1.7) return 'exit';
     if (this.task) { if (this.task.kind === 'serve' && this.task.actor.state === 'serve') this.task.actor.state = 'hands'; this.task = null; return true; }
     const it = this.nearest(); if (!it) return false;
+    if (it.type === 'grab') { this.grab(it.actor); return true; }
+    if (it.type === 'release') { this.release(); return true; }
     if (it.type === 'buy') { this.env.shop && this.env.shop(it.shop); return true; }
     const why = this.blocker(it); if (why) { this.toast(why, 1.6); return true; }
     if (it.type === 'case') { if (it.state === 'ready') this.smash(it); this.finish(it); return true; }          // (one press: smash and grab)
@@ -405,7 +576,7 @@ export class Heist {
     return true;
   }
   // The bag slows you: nothing at all empty, about a third off your pace when full.
-  get loadK() { return 1 - 0.38 * Math.pow(clamp(this.kg / BAG_KG, 0, 1), 1.3); }
+  get loadK() { return (1 - 0.38 * Math.pow(clamp(this.kg / BAG_KG, 0, 1), 1.3)) * (this.hold ? 0.5 : 1); }          // (a hostage: a slow walk)
   // A vault door is open (drilled, key card, or blown off): the way in is clear and the money in that vault (only that one) can be taken.
   openVault(it) { it.state = 'done'; if (it.box) it.box.dead = true; for (const s of this.room.items) if (s.type === 'stack' && (it.vid === undefined || s.vault === it.vid)) s.locked = false; if (this.task && this.task.it === it) this.task = null; }
   // A rocket or a grenade went off in here (weapons.js): a vault door near it is blown off its hinges and falls, glass cases near it shatter, and the people
@@ -432,6 +603,20 @@ export class Heist {
     if (!this.active) return; const { walker: P, arsenal, interior: I } = this.env, R = this.room;
     this.violenceT = Math.max(0, this.violenceT - dt); this.heardT = Math.max(0, this.heardT - dt); this.disabledT = Math.max(0, this.disabledT - dt); this.suspect = Math.max(0, this.suspect - dt * 0.5);
     this.shoutT = Math.max(0, this.shoutT - dt); this.shoutCD = Math.max(0, this.shoutCD - dt);
+    this.provokedT = Math.max(0, this.provokedT - dt); this.contactT = Math.max(0, this.contactT - dt); this.heardTold = Math.max(0, this.heardTold - dt); if (this.intel) this.intel.age += dt;
+    if (this.holdToldT > 0 && !this.holding) this.holdToldT = 0;
+    // The hostage: the grab (0.55 s, you stand still for it), then held in front of you; kept out of the walls (if they would go into one, so do you not).
+    const Hd = this.hold;
+    if (Hd && !Hd.a.alive) this.lostHostage();
+    else if (Hd) {
+      Hd.k = Math.min(1, Hd.k + dt / 0.55); if (Hd.k >= 1) P.hold = false;
+      const fx = Math.sin(P.h), fz = Math.cos(P.h), hx = P.x + fx * HOLD_AT, hz = P.z + fz * HOLD_AT; _hp.x = hx; _hp.z = hz;
+      if (Hd.k >= 1 && Hd.a.walker.pushOut(_hp, 0.24)) { P.x += _hp.x - hx; P.z += _hp.z - hz; }
+      if (P.down > 0.3) this.release();                                                                       // (knocked down: they get away)
+    }
+    this.holdK = damp(this.holdK, this.hold ? 1 : 0, this.hold ? 7 : 5, dt); P.captor = this.holdK > 0.01 ? this.holdK : 0;
+    // A colleague who went down where nobody saw: after a while he does not answer his radio, and they come to look.
+    for (const b of this.bodies) { if (b.found) continue; b.t += dt; if (b.t > 14 && this.actors.some(c => c.cop && c.alive && c.state === 'search')) this.bodyFound(b, null); }
     if (this.disabledT <= 0 && R.lasers.length && !R.lasers[0].on) for (const l of R.lasers) l.on = true;
     const carrying = this.loot > 0, near = it => Math.hypot(it.x - P.x, it.z - P.z) < 2.6;
     const drawn = arsenal.cur >= 0 && arsenal.draw > 0.6, aimK = arsenal.aimK;
@@ -444,7 +629,7 @@ export class Heist {
         return d < 16 && Math.abs(wrapAngle(Math.atan2(dx, dz) - Math.atan2(adx, adz))) < 0.3 && aimK > 0.3;
       },
     };
-    for (const a of this.actors) a.update(dt, ctx);
+    for (const a of this.actors) { a.update(dt, ctx); if (!this.active) return; }                          // (knocked out in here: you are carried out, and it is over)
     this.actors = this.actors.filter(a => { if (a.remove) { a.dispose(); return false; } return true; });
     // Cameras: they see only what they would call a crime, and only while the security is on.
     if (this.disabledT <= 0 && R.cams.length) {
@@ -477,7 +662,9 @@ export class Heist {
     this.updateDrill(dt, P);
     // The police, once they are outside, come in.
     if (this.dispatched) {
-      this.copT += dt; const max = 2 + (this.type.tier || 1) * 2, at = 12 + this.copWave * 15;
+      // (with a hostage they wait outside: nobody else comes in until you let them go)
+      if (!this.holding) this.copT += dt; else if (!this.waitTold && this.copsIn < 2 + (this.type.tier || 1) * 2) { this.waitTold = true; this.toast('YOU HAVE A HOSTAGE: THE POLICE ARE WAITING OUTSIDE', 2.2); }
+      const max = 2 + (this.type.tier || 1) * 2 + this.backupN * 2, at = 12 + this.copWave * 15;
       if (this.copT >= at && this.copsIn < max) this.spawnCops(Math.min(2 + ((this.type.tier || 1) >= 4 ? 1 : 0), max - this.copsIn));
     }
     // Vault doors blown off: thrown out into the corridor, tipping over, and down flat on the floor.
@@ -494,9 +681,10 @@ export class Heist {
       if (this.alarmT - this.lastBeep > 0.42) { this.lastBeep = this.alarmT; this.env.audio.beep && this.env.audio.beep(this.alarmT % 0.84 < 0.42 ? 1180 : 880, 0.2, 0.12); }
       if (this.dispatchT >= 0 && !this.dispatched) { this.dispatchT -= dt; if (this.dispatchT <= 0) { this.dispatched = true; this.env.startWanted(this.type.stars); } }
     }
+    if (!this.active) return;
     // The prompt: what the use button will do here.
     const exitD = Math.hypot(R.exit.x - P.x, R.exit.z - P.z), it = this.task ? this.task.it : this.nearest();
-    this._prompt = this.dialing ? 'SET THE NUMBER' : this.task ? 'STOP' : exitD < 1.7 ? 'LEAVE' : it ? it.label : '';
+    this._prompt = this.dialing ? 'SET THE NUMBER' : this.task ? 'STOP' : exitD < 1.7 ? (this.hold ? 'LEAVE WITH THE HOSTAGE' : 'LEAVE') : it ? it.label : '';
     this._blocked = it && !this.task ? this.blocker(it) : this.task && this.task.kind === 'serve' && this.task.hold ? 'KEEP THE GUN ON THEM' : null;
   }
   get progress() { const T = this.task; return !T ? -1 : T.kind === 'dial' ? T.idx / 3 : clamp(T.t / Math.max(0.01, T.dur), 0, 1); }

@@ -1,0 +1,23 @@
+{
+	"FileVersion": 3,
+	"Version": 1,
+	"VersionName": "1.0",
+	"FriendlyName": "Sunset City Game",
+	"Description": "Sunset City's game on top of Epic's City Sample: a wanted level, police cars that chase you, a pistol, hold-ups and a ray-traced graphics preset. Uses only engine features and City Sample's own cars: it adds no assets.",
+	"Category": "Gameplay",
+	"CreatedBy": "Sunset City",
+	"CanContainContent": false,
+	"EnabledByDefault": true,
+	"Installed": false,
+	"Modules": [
+		{
+			"Name": "SunsetCityGame",
+			"Type": "Runtime",
+			"LoadingPhase": "Default",
+			"PlatformAllowList": [ "Win64" ]
+		}
+	],
+	"Plugins": [
+		{ "Name": "ChaosVehiclesPlugin", "Enabled": true }
+	]
+}

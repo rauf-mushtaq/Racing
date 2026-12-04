@@ -104,6 +104,20 @@ export function* netRegion(city, ctx, x0, z0, x1, z1, addCollider, brkKey) {
         const p = P(sd * (e.hw + PAVE * 0.62), 0.5, 0); if (roadSdf(p[0], p[2]) < 2 || (inRiverBox(p[0], p[2], 10) && riverSdf(p[0], p[2]) < 4)) continue;
         if (e.median) L.palms.push([p[0], p[2], 0.9 + ((i * 3) % 5) * 0.07, CURB]); else city.tree(ctx, p[0], p[2], 0.85 + ((i * 5) % 7) * 0.06, CURB, false);
       }
+      // Street furniture on the pavements (as the grid city had): every 10 m, half way between the lamps and the trees, a bin or a fire hydrant by
+      // the kerb, or (on the bigger roads) a bench at the back of the pavement facing the street. Chosen by a hash of the place, not random numbers.
+      if (clear && !bridge) for (let sl = Math.ceil((s0 - 5) / 10) * 10 + 5; sl < s1; sl += 10) {
+        const g = (sl - s0) / len; if (g < f0 || g > f1) continue;
+        for (const sd of [-1, 1]) {
+          const hq = hash3(e.a * 131 + e.b, Math.round(sl), sd > 0 ? 401 : 409); if (hq > 0.42) continue;
+          const bench = hq < 0.09 && e.cls !== 'street', o = sd * (e.hw + (bench ? PAVE * 0.8 : 0.7)), p = P(o, g, 0), x = p[0], z = p[2];
+          if (roadSdf(x, z) < 0.3 || (inRiverBox(x, z, 10) && riverSdf(x, z) < 4)) continue;
+          const yaw = Math.atan2(tz0 * sd, -tx0 * sd);
+          if (bench) { L.benches.push([x, z, yaw + Math.PI, CURB]); addCollider({ type: 'circ', x, z, r: 0.55, brk: { kind: 'bench', i: L.benches.length - 1, yaw: yaw + Math.PI, key: brkKey(x, z) } }, ctx.colliders); }
+          else if (hq < 0.16) { L.hydrants.push([x, z, 0, CURB]); addCollider({ type: 'circ', x, z, r: 0.3, brk: { kind: 'hydrant', i: L.hydrants.length - 1, yaw: 0, key: brkKey(x, z) } }, ctx.colliders); }
+          else { const by = hq * 40; L.bins.push([x, z, by, CURB]); addCollider({ type: 'circ', x, z, r: 0.3, brk: { kind: 'bin', i: L.bins.length - 1, yaw: by, key: brkKey(x, z) } }, ctx.colliders); }
+        }
+      }
       // A bridge: the deck (road and pavements), its edge and parapet, and piers down into the water.
       if (bridge) {
         const W = e.hw + PAVE, d0 = Math.max(0, (bridge[0] - s0) / len), d1 = Math.min(1, (bridge[1] - s0) / len); if (d1 <= d0) continue;

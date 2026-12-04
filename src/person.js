@@ -306,7 +306,13 @@ export function animate(B, a) {
     B.shoulderL.rotation.x = lerp(B.shoulderL.rotation.x, -2.65, h); B.shoulderR.rotation.x = lerp(B.shoulderR.rotation.x, -2.65, h);
     B.shoulderL.rotation.z = lerp(B.shoulderL.rotation.z, -0.28, h); B.shoulderR.rotation.z = lerp(B.shoulderR.rotation.z, 0.28, h);
     B.elbowL.rotation.x = lerp(B.elbowL.rotation.x, -0.5, h); B.elbowR.rotation.x = lerp(B.elbowR.rotation.x, -0.5, h);
+    // Frightened: the hands shake (two quick wobbles that do not line up, so it never looks like a loop) and the breathing is fast and shallow.
+    const tr = h * (0.03 * Math.sin(t * 23.0) + 0.02 * Math.sin(t * 31.7 + 1.3)), br = h * 0.022 * Math.sin(t * 8.5);
+    B.shoulderL.rotation.x += tr; B.shoulderR.rotation.x -= tr * 0.8; B.elbowL.rotation.x += tr * 1.4; B.elbowR.rotation.x -= tr * 1.1;
+    B.torso.rotation.x += br; B.head.rotation.x -= br * 0.6;
   }
+  if (a.captor > 0.001 && !down) captorPose(B, W && wk > 0.001 ? W : null, a.captor);              // holding a hostage (heist.js)
+  if (a.captive > 0.001 && !down) captivePose(B, a.captive, t);                                    // being held
   // In the air: a stride held in the legs, the arms thrown up; falling spreads them.
   if (air) {
     const k = Math.abs(air), up = air < 0 ? 1 : 0.6;
@@ -381,6 +387,33 @@ export function blowPose(B, M, W) {
     W.out.palm.lerp(_bp, env); W.out.q.slerp(_bQ.setFromEuler(_be), env);
   }
   _bo.set(-s * 0.16, 0.46, 0.2); armTo(B, ok, _bo, _bpoleO, env * 0.8);
+}
+
+// ---- A hostage ---------------------------------------------------------------------------------------------------------
+// Holding one (k 0..1, the grab blending in): the hostage stands just in front (heist.js puts them 0.36 m ahead), the left arm round them, across their
+// chest to the far shoulder, pulling them back; the gun hand, unless it is aimed, holds the muzzle to the side of their head (W.out is set so the gun
+// goes there: placeGun). Aimed, the gun arm aims as usual, over the hostage's shoulder, one-handed.
+const _cq = new THREE.Quaternion(), _cd = new THREE.Vector3(), _cz = new THREE.Vector3(0, 0, 1), _ct = new THREE.Vector3();
+export function captorPose(B, W, k) {
+  handTo(B, 'R', -0.12, 0.38, 0.4, 1, -0.4, 0, false, k); B.wristR.rotation.set(0.1 * k, 0, 0.5 * k);
+  B.torso.rotation.x -= 0.04 * k;                                                                 // (leaning back a little, taking the weight)
+  if (!W) { handTo(B, 'L', -0.2, 0.42, 0.3, 0.6, -1, -0.2, false, k * 0.7); return; }         // (no gun: the other hand on them too)
+  const low = (1 - W.aimK) * (1 - (W.reload > 0 ? 1 : 0)) * k; if (low <= 0.001) return;
+  // The palm beside their head, the muzzle at their temple: worked out in the hips' frame, then put in the chest's (where the gun is placed from).
+  _cd.set(0.85, 0.4, 0.38).normalize(); _cq.setFromUnitVectors(_cz, _cd); _bQ.copy(B.torso.quaternion).invert(); _cq.premultiply(_bQ);
+  _ct.set(-0.27, 0.6, 0.29).applyQuaternion(_bQ);
+  W.out.palm.lerp(_ct, low); W.out.q.slerp(_cq, low);
+  _T.copy(_ct).addScaledVector(_cd.applyQuaternion(_bQ), -0.075); _pole.set(-1, -0.6, -0.3);
+  solveArm(B, 'L', [-J.shoulderX, J.shoulderY, 0], 'elbowL', _T, _pole, low);
+  B.wristL.rotation.set(0, 0, 0);
+  B.head.rotation.y = lerp(B.head.rotation.y, 0.15, low); B.head.rotation.x = lerp(B.head.rotation.x, 0.08, low);   // (looking past them)
+}
+// Held (k 0..1): hands up beside the head, open, shaking; the chin up and the head turned away from the gun; leaning back against whoever has them.
+export function captivePose(B, k, t) {
+  const sh = Math.sin(t * 23) * 0.012 + Math.sin(t * 31 + 1) * 0.008;
+  handTo(B, 'L', -0.3, 0.78 + sh, 0.12, 0.6, -1, -0.3, false, k); handTo(B, 'R', 0.3, 0.78 - sh, 0.12, 0.6, -1, -0.3, false, k);
+  B.wristL.rotation.set(0.5 * k, 0, 0); B.wristR.rotation.set(0.5 * k, 0, 0);
+  B.torso.rotation.x -= 0.08 * k; B.head.rotation.x -= 0.16 * k; B.head.rotation.y += 0.28 * k; B.head.rotation.z += 0.1 * k + sh * k;
 }
 
 // ---- Sitting at the wheel ------------------------------------------------------------------------------------------

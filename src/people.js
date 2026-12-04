@@ -8,7 +8,7 @@
 // about the world axes, the same for any skeleton), and apply it to the real bone's own rest orientation (after first straightening an
 // A-pose arm to hang straight down like the stick figure's). The result is the same pose on a different body.
 import * as THREE from 'three';
-import { backlight } from './paintfx.js';
+import { backlight, skin } from './paintfx.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
 import { Mocap } from './mocap.js';
@@ -95,6 +95,7 @@ export class Person {
         else if (m.name === 'head') { m.envMapIntensity = 0.7; m.normalScale.set(0.9, 0.9); }
         else { m.envMapIntensity = 0.65; }
         if (m.name === 'head') backlight(m, 0.45); else if (m.name === 'body') backlight(m, 0.2); else if (m.name === 'opacity') backlight(m, 0.12, [1.0, 0.8, 0.55]);           // (hair: only a faint rim when the sun is behind it; more lit up its cards in bright streaks)
+        if (m.name === 'head') skin(m, 1); else if (m.name === 'body') skin(m, 0.8);          // (the warm soft edge of light on skin: paintfx.js)
         m.metalness = 0; m.roughness = 1; m.needsUpdate = true;
       }
     });
@@ -122,6 +123,9 @@ export class Person {
       const pq = b.parent.getWorldQuaternion(new THREE.Quaternion()).invert();
       this.face[n] = { b, p0: b.position.clone(), q0: b.quaternion.clone(), down: new THREE.Vector3(0, -1, 0).applyQuaternion(pq), yaw: new THREE.Vector3(0, 1, 0).applyQuaternion(pq), pitch: new THREE.Vector3(1, 0, 0).applyQuaternion(pq) };
     }
+    // The way up in the frame the skeleton's root hangs in (for turning the head: headTurn).
+    { const pq = this.bones.Bip01.parent.getWorldQuaternion(new THREE.Quaternion()), rq = this.root.getWorldQuaternion(new THREE.Quaternion()); this.upP = new THREE.Vector3(0, 1, 0).applyQuaternion(rq).applyQuaternion(pq.invert()).normalize(); }
+    this.headYaw = 0;
     this.fit = null; this.worn = [];                                             // (where a cap, glasses, a chain or a watch go on this person: wear.js, worked out in loadPerson)
   }
   // Blinking (every few seconds, sometimes twice) and the eyes moving about a little. dt in seconds.
@@ -131,12 +135,21 @@ export class Person {
     this.blinkT += dt;
     const c = this.blinkT < 0.07 ? this.blinkT / 0.07 : this.blinkT < 0.19 ? 1 - (this.blinkT - 0.07) / 0.12 : 0;           // lids: down in 70 ms, up in 120 ms
     this.gazeIn -= dt; if (this.gazeIn <= 0) { this.gazeIn = 0.7 + Math.random() * 2.2; this.gaze.tx = (Math.random() - 0.5) * 0.28; this.gaze.ty = (Math.random() - 0.5) * 0.14; }
-    const k = 1 - Math.exp(-dt * 22); this.gaze.x += (this.gaze.tx - this.gaze.x) * k; this.gaze.y += (this.gaze.ty - this.gaze.y) * k;
+    const k = 1 - Math.exp(-dt * 22); this.gaze.x += (this.gaze.tx * 0.6 + (this.gazeBias || 0) - this.gaze.x) * k; this.gaze.y += (this.gaze.ty - this.gaze.y) * k;
     for (const n in this.face) {
       const f = this.face[n];
       if (/Top$/.test(n)) f.b.position.copy(f.p0).addScaledVector(f.down, 0.85 * c);
       else if (/Bottom$/.test(n)) f.b.position.copy(f.p0).addScaledVector(f.down, -0.4 * c);
       else { _q.setFromAxisAngle(f.yaw, this.gaze.x * (1 - 0.6 * c)); _qm.setFromAxisAngle(f.pitch, this.gaze.y); f.b.quaternion.copy(_q).multiply(_qm).multiply(f.q0); }
+    }
+  }
+  // The head (and the neck, a little) turned by yaw radians about the body's up, after the pose is set: someone looking at you as you go by, or at
+  // whoever has a gun on them. The eyes go further than the head.
+  headTurn(yaw) {
+    this.headYaw = yaw; this.gazeBias = Math.max(-0.3, Math.min(0.3, yaw * 0.35)); if (Math.abs(yaw) < 1e-3) return;
+    for (const [n, k] of [['Bip01_Neck', 0.4], ['Bip01_Head', 0.6]]) {
+      const e = this.rest[n]; if (!e) continue;
+      _v.copy(this.upP).applyQuaternion(_q.copy(e.W).invert()); _qm.setFromAxisAngle(_v.normalize(), yaw * k); e.b.quaternion.multiply(_qm);
     }
   }
   heightNow() { const box = new THREE.Box3(); box.setFromObject(this.scene, true); return box.max.y - box.min.y; }

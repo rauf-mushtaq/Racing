@@ -189,6 +189,9 @@ export class Peds {
       if (lie > 0.01 || p.clap || p.pk > 0.01) { animate(B, { down: lie, t: p.t, speed: 0 }); if (p.clap) clapArms(B, p.t); if (p.pk > 0.01) phonePose(B, p.pmode, p.pk); } else B.root.rotation.x = 0;
       sl.person.faceOn = d2 < 450;
       sl.person.poseMocap(B, { speed: sp, phase: p.mphase, t: p.t, pLegs: Math.min(1, lie * 3), pUpper: p.clap ? 1 : Math.max(Math.min(1, lie * 3), p.pk || 0) });
+      // Close to you, and you in front of them: a glance (the head turns to you, and back when you have gone by).
+      let want = 0; if (lie < 0.01 && d2 < 50 && !(p.pk > 0.1) && !(p.panic > 0)) { const a = wrapAngle(Math.atan2(cx - p.x, cz - p.z) - p.h); if (Math.abs(a) < 1.8) want = clamp(a, -1.05, 1.05); }
+      p.gk = damp(p.gk || 0, want, 4, dt); sl.person.headTurn(p.gk);
       if (p.pk > 0.5) { B.root.position.set(p.x, p.y + lie * 0.13, p.z); B.root.rotation.y = p.h; this.putPhone(B, p, p.pmode); }
       sl.person.updateFace(dt);
       B.root.position.set(p.x, p.y + lie * 0.13, p.z); B.root.rotation.y = p.h;
