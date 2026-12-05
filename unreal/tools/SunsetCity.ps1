@@ -246,9 +246,17 @@ function Add-PluginToProject([string]$UProject) {
 
 function Get-EditorTarget([string]$ProjectDir) {
     # City Sample's editor target (CitySampleEditor, unless the project was renamed when it was made)
-    $t = @(Get-ChildItem -LiteralPath (Join-Path $ProjectDir 'Source') -Filter '*Editor.Target.cs' -File -ErrorAction SilentlyContinue)
+    # City Sample also has CitySampleCookedEditor (an editor that runs cooked data, which is not what is wanted and does not build the same way):
+    # the one named after the .uproject comes first, then any other plain editor target (not cooked, client or server), shortest name first.
+    $t = @(Get-ChildItem -LiteralPath (Join-Path $ProjectDir 'Source') -Filter '*Editor.Target.cs' -File -ErrorAction SilentlyContinue | ForEach-Object { $_.Name -replace '\.Target\.cs$', '' })
     if ($t.Count -eq 0) { return $null }
-    return ($t[0].Name -replace '\.Target\.cs$', '')
+    foreach ($u in @(Get-ChildItem -LiteralPath $ProjectDir -Filter '*.uproject' -File -ErrorAction SilentlyContinue)) {
+        $want = [IO.Path]::GetFileNameWithoutExtension($u.Name) + 'Editor'
+        if ($t -contains $want) { return $want }
+    }
+    $plain = @($t | Where-Object { $_ -notmatch '(Cooked|Client|Server)Editor$' } | Sort-Object Length, { $_ })
+    if ($plain.Count -gt 0) { return $plain[0] }
+    return (@($t | Sort-Object Length, { $_ }))[0]
 }
 
 # ------------------------------------------------------------------ Visual Studio and Unreal Engine

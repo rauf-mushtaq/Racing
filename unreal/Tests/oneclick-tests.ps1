@@ -18,7 +18,7 @@ $tmp = Join-Path ([IO.Path]::GetTempPath()) ('sc-oneclick-' + [Guid]::NewGuid().
 $cs = Join-Path $tmp 'Unreal Projects\CitySample'
 New-Item -ItemType Directory -Force -Path (Join-Path $cs 'Content\Map'), (Join-Path $cs 'Config'), (Join-Path $cs 'Source') | Out-Null
 Set-Content -LiteralPath (Join-Path $cs 'Content\Map\Small_City_LVL.umap') -Value 'x'
-Set-Content -LiteralPath (Join-Path $cs 'Source\CitySampleEditor.Target.cs') -Value '// target'
+foreach ($tg in 'CitySampleCookedEditor', 'CitySample', 'CitySampleClient', 'CitySampleEditor', 'CitySampleServer') { Set-Content -LiteralPath (Join-Path $cs ('Source\' + $tg + '.Target.cs')) -Value '// target' }          # (all of City Sample's targets: CookedEditor sorts first)
 $up = Join-Path $cs 'CitySample.uproject'
 Set-Content -LiteralPath $up -Value '{ "FileVersion": 3, "EngineAssociation": "5.6", "Modules": [ { "Name": "CitySample", "Type": "Runtime" } ], "Plugins": [ { "Name": "ChaosVehiclesPlugin", "Enabled": true } ] }'
 $ini = Join-Path $cs 'Config\DefaultEngine.ini'
@@ -33,7 +33,7 @@ try {
     Check 'another project is not' (-not (Test-CitySample (Join-Path $other 'SomethingElse.uproject')))
     Check 'found from its folder' ((Find-CitySample @('', $cs)) -eq $up) (Find-CitySample @('', $cs))
     Check 'found from its .uproject' ((Find-CitySample @($up)) -eq $up)
-    Check 'the editor target is CitySampleEditor' ((Get-EditorTarget $cs) -eq 'CitySampleEditor') (Get-EditorTarget $cs)
+    Check 'the editor target is CitySampleEditor (not CitySampleCookedEditor)' ((Get-EditorTarget $cs) -eq 'CitySampleEditor') (Get-EditorTarget $cs)
 
     Write-Host 'the project''s settings'
     $c1 = @(Set-ProjectRendering $cs)
